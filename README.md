@@ -1,6 +1,6 @@
 # MotionAtlas
 
-MotionAtlas is a native Android course project for live movement measurements and a local history of recorded journeys across road, rail, air and water. The current debug app provides a navigable Compose shell with Live, Atlas, Journeys, Statistics and Settings. It collects no locations and needs no credentials or map access.
+MotionAtlas is a native Android course project for live movement measurements and a local history of recorded journeys across road, rail, air and water. The current Debug app provides a navigable Compose shell and a synthetic replay screen.
 
 ## Prerequisites
 
@@ -28,6 +28,8 @@ adb shell am start -n com.android.motionatlas/.MainActivity
 ```
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Build observations, test counts and device scope are recorded separately. [Foundation verification](docs/evaluation/FOUNDATION.md)
+
+In the Debug build, open **Settings → Replay a journey** and select a mode. The screen runs the checked-in synthetic route and displays its measured summary, worker thread IDs and queue counts. This run uses in-memory storage. [Replay evidence](docs/evaluation/README.md#threaded-replay)
 
 ## Location, maps and credentials
 

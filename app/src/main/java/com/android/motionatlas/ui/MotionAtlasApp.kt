@@ -85,12 +85,15 @@ internal fun MotionAtlasApp() {
                 }
             }
 
-            val message = if (settingsOpen) R.string.settings_placeholder else selectedTab.message
-            Text(
-                text = stringResource(message),
-                modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
-                style = MaterialTheme.typography.bodyLarge
-            )
+            if (settingsOpen) {
+                SettingsContent()
+            } else {
+                Text(
+                    text = stringResource(selectedTab.message),
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+                    style = MaterialTheme.typography.bodyLarge
+                )
+            }
         }
     }
 }

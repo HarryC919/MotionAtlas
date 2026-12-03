@@ -1,0 +1,185 @@
+package com.android.motionatlas.replay
+
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.android.motionatlas.R
+import com.android.motionatlas.domain.TransportMode
+import com.android.motionatlas.tracking.ACQUISITION_THREAD
+import com.android.motionatlas.tracking.AcquisitionThread
+import com.android.motionatlas.tracking.RecordingPhase
+import com.android.motionatlas.tracking.RecordingSnapshot
+import com.android.motionatlas.ui.theme.MotionAtlasTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class ReplayActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MotionAtlasTheme {
+                ReplayScreen(onBack = ::finish)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReplayScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val fixtures by produceState<Result<List<ReplayFixture>>?>(null, context) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val source = context.assets.open("replay_baseline.json").bufferedReader().use { it.readText() }
+                ReplayFixture.parseAll(source)
+            }
+        }
+    }
+    val scope = rememberCoroutineScope()
+    val updates = remember { MutableStateFlow<RecordingSnapshot?>(null) }
+    val snapshot by updates.collectAsState()
+    var running by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.replay_title)) },
+                navigationIcon = { TextButton(onClick = onBack) { Text(stringResource(R.string.back)) } },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(stringResource(R.string.replay_intro), style = MaterialTheme.typography.bodyLarge)
+            if (fixtures == null) Text(stringResource(R.string.replay_loading))
+            if (fixtures?.isFailure == true) Text(stringResource(R.string.replay_load_error))
+            for (fixture in fixtures?.getOrNull().orEmpty()) {
+                OutlinedButton(
+                    enabled = !running,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        running = true
+                        failed = false
+                        updates.value = null
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.Default) {
+                                    updates.value = replayFixture(fixture, HandlerAcquisitionThread(), Process::myTid) {
+                                        updates.value = it
+                                    }
+                                }
+                            } catch (_: TimeoutCancellationException) {
+                                failed = true
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                failed = true
+                            } finally {
+                                running = false
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(fixture.mode.label))
+                }
+            }
+            if (failed) {
+                Text(stringResource(R.string.replay_failed), color = MaterialTheme.colorScheme.error)
+            } else {
+                snapshot?.let { ReplayStatus(it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReplayStatus(snapshot: RecordingSnapshot) {
+    val phase = when (snapshot.phase) {
+        RecordingPhase.IDLE, RecordingPhase.CLOSED -> return
+        RecordingPhase.STARTING -> R.string.replay_starting
+        RecordingPhase.RECORDING -> R.string.replay_running
+        RecordingPhase.PAUSED -> R.string.replay_paused
+        RecordingPhase.STOPPING -> R.string.replay_finishing
+        RecordingPhase.SAVED -> R.string.replay_complete
+        RecordingPhase.INTERRUPTED, RecordingPhase.ERROR -> R.string.replay_failed
+    }
+    HorizontalDivider()
+    Text(stringResource(phase), style = MaterialTheme.typography.titleLarge)
+    snapshot.metrics?.let { metrics ->
+        val points = pluralStringResource(
+            R.plurals.replay_points,
+            metrics.acceptedPoints.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            metrics.acceptedPoints,
+        )
+        val segments = pluralStringResource(R.plurals.replay_segments, metrics.segmentCount, metrics.segmentCount)
+        Text(stringResource(R.string.replay_counts, points, segments))
+        metrics.measuredDistanceMeters?.let { Text(stringResource(R.string.replay_distance, it)) }
+    }
+    val details = snapshot.diagnostics
+    for (worker in listOfNotNull(details.acquisitionThread, details.processingThread, details.storageThread)) {
+        worker.osThreadId?.let { Text(stringResource(R.string.replay_worker, worker.name, it)) }
+    }
+    Text(stringResource(R.string.replay_queue, details.sampleQueueHighWater, details.committedPoints))
+}
+
+private val TransportMode.label: Int
+    get() = when (this) {
+        TransportMode.ROAD -> R.string.replay_road
+        TransportMode.RAIL -> R.string.replay_rail
+        TransportMode.AIR -> R.string.replay_air
+        TransportMode.WATER -> R.string.replay_water
+    }
+
+private class HandlerAcquisitionThread : AcquisitionThread {
+    private val thread = HandlerThread(ACQUISITION_THREAD).apply { start() }
+    private val handler = Handler(thread.looper)
+
+    override fun post(task: Runnable) {
+        check(handler.post(task))
+    }
+
+    override fun close() {
+        thread.quitSafely()
+    }
+}

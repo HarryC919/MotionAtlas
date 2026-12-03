@@ -15,6 +15,8 @@ The foundation reuses the native Compose starter and adds navigation, fixtures a
 
 ## 2. Replay-driven engine
 
+The [threaded replay milestone](evaluation/README.md#threaded-replay) passed on the host and Android 17 emulator on December 3, 2026.
+
 - Add immutable `LocationSample`, stable mode IDs, an injected monotonic clock and a `LocationSource` that sends samples with the subscription generation. Use the [baseline fixtures](../fixtures/replay_baseline.json) and a fake store through the same event contract that live recording will use.
 - Implement the state machine and pure metric accumulator in `domain/`, plus the named acquisition, processing and storage workers in `tracking/`. Wire a simple debug replay entry and immutable UI snapshots. Label every simulated journey.
 - Assert expected fixture totals, stale and invalid fixes, generation fencing, ordered Stop and queue saturation. Run replay with a deliberately slow store and record actual thread IDs and queue high-water marks.

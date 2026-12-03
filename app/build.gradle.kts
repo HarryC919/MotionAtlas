@@ -45,11 +45,47 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
+    testImplementation(libs.json)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+}
+
+val replayBaseline = rootProject.layout.projectDirectory.file("fixtures/replay_baseline.json")
+tasks.withType<Test>().configureEach {
+    inputs.file(replayBaseline).withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("motionatlas.replayBaseline", replayBaseline.asFile.absolutePath)
+}
+
+abstract class GenerateReplayFixtureAsset : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val sourceFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val destination: DirectoryProperty
+
+    @TaskAction
+    fun copyFixture() {
+        sourceFile.get().asFile.copyTo(destination.file("replay_baseline.json").get().asFile, overwrite = true)
+    }
+}
+
+val generateDebugReplayFixture = tasks.register<GenerateReplayFixtureAsset>("generateDebugReplayFixture") {
+    sourceFile.set(replayBaseline)
+    destination.set(layout.buildDirectory.dir("generated/replay-fixture/debug"))
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            generateDebugReplayFixture,
+            GenerateReplayFixtureAsset::destination,
+        )
+    }
 }

@@ -1,0 +1,29 @@
+<resources>
+    <string name="replay_open">Replay a journey</string>
+    <string name="replay_title">Journey replay</string>
+    <string name="replay_intro">Run a simulated route. Replay results are held in memory for this session.</string>
+    <string name="replay_loading">Loading replay fixtures…</string>
+    <string name="replay_load_error">The replay fixtures could not be loaded.</string>
+    <string name="replay_road">Road</string>
+    <string name="replay_rail">Rail</string>
+    <string name="replay_air">Air</string>
+    <string name="replay_water">Water</string>
+    <string name="replay_starting">Starting simulation…</string>
+    <string name="replay_running">Replaying route…</string>
+    <string name="replay_paused">Simulation paused</string>
+    <string name="replay_finishing">Finishing simulation…</string>
+    <string name="replay_complete">Simulation complete</string>
+    <string name="replay_failed">Simulation ended early. Select a route to try again.</string>
+    <string name="replay_counts">%1$s, %2$s</string>
+    <plurals name="replay_points">
+        <item quantity="one">%1$d point</item>
+        <item quantity="other">%1$d points</item>
+    </plurals>
+    <plurals name="replay_segments">
+        <item quantity="one">%1$d segment</item>
+        <item quantity="other">%1$d segments</item>
+    </plurals>
+    <string name="replay_distance">Measured distance %1$.3f m</string>
+    <string name="replay_worker">%1$s (TID %2$d)</string>
+    <string name="replay_queue">Sample queue peak %1$d, committed points %2$d</string>
+</resources>

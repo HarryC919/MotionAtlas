@@ -1,0 +1,207 @@
+package com.android.motionatlas.domain
+
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+private const val NANOS_PER_SECOND = 1_000_000_000.0
+private const val FIX_GAP_NANOS = 5_000_000_000L
+private const val EARTH_RADIUS_METERS = 6_371_008.8
+private const val MAX_HORIZONTAL_ACCURACY_METERS = 25.0
+private const val MAX_SPEED_METERS_PER_SECOND = 400.0
+private const val STATIONARY_SPEED_METERS_PER_SECOND = 0.5
+
+internal enum class TransportMode(val id: String) {
+    ROAD("road"),
+    RAIL("rail"),
+    AIR("air"),
+    WATER("water"),
+}
+
+internal enum class SegmentBoundary { PAUSE, FIX_GAP, SOURCE_DROP, STORAGE_BACKPRESSURE, PROVIDER_LOST }
+
+internal enum class SpeedSource { PROVIDER, DERIVED }
+
+internal data class TrackSpeed(
+    val metersPerSecond: Double,
+    val source: SpeedSource,
+    val accuracyMetersPerSecond: Double? = null,
+)
+
+internal data class TrackPoint(
+    val sample: LocationSample,
+    val sequence: Long,
+    val segmentOrdinal: Int,
+    val boundary: SegmentBoundary?,
+    val speed: TrackSpeed?,
+)
+
+internal enum class FixRejection {
+    NOT_RECORDING,
+    OUTSIDE_RECORDING_WINDOW,
+    NON_INCREASING_TIME,
+    INVALID_COORDINATES,
+    INVALID_ACCURACY,
+    WEAK_ACCURACY,
+    IMPLAUSIBLE_JUMP,
+}
+
+internal sealed interface FixResult {
+    data class Accepted(val point: TrackPoint) : FixResult
+    data class Rejected(val reason: FixRejection) : FixResult
+}
+
+internal data class JourneyMetrics(
+    val mode: TransportMode,
+    val acceptedPoints: Long,
+    val segmentCount: Int,
+    val recordedDurationNanos: Long,
+    val observedDurationNanos: Long,
+    val measuredDistanceMeters: Double?,
+    val maxSpeedMetersPerSecond: Double?,
+) {
+    val observedAverageSpeedMetersPerSecond: Double?
+        get() = if (observedDurationNanos > 0L && measuredDistanceMeters != null) {
+            measuredDistanceMeters / (observedDurationNanos / NANOS_PER_SECOND)
+        } else {
+            null
+        }
+}
+
+/** Measurements for one journey, owned by its processing worker. */
+internal class JourneyAccumulator(
+    private val mode: TransportMode,
+    private val elapsedRealtimeNanos: () -> Long,
+) {
+    private var activeSinceNanos: Long? = elapsedRealtimeNanos()
+    private var finished = false
+    private var completedRecordingNanos = 0L
+    private var observedNanos = 0L
+    private var distanceMeters = 0.0
+    private var maxSpeedMetersPerSecond: Double? = null
+    private var lastPoint: TrackPoint? = null
+    private var pendingBoundary: SegmentBoundary? = null
+
+    fun record(sample: LocationSample): FixResult {
+        val activeSince = activeSinceNanos ?: return FixResult.Rejected(FixRejection.NOT_RECORDING)
+        val fixTime = sample.elapsedRealtimeNanos
+        if (fixTime !in activeSince..elapsedRealtimeNanos()) {
+            return FixResult.Rejected(FixRejection.OUTSIDE_RECORDING_WINDOW)
+        }
+        val previous = lastPoint
+        if (previous != null && fixTime <= previous.sample.elapsedRealtimeNanos) {
+            return FixResult.Rejected(FixRejection.NON_INCREASING_TIME)
+        }
+        if (sample.latitudeDegrees !in -90.0..90.0 || sample.longitudeDegrees !in -180.0..180.0) {
+            return FixResult.Rejected(FixRejection.INVALID_COORDINATES)
+        }
+        val accuracyMeters = sample.horizontalAccuracyMeters?.takeIf { it.isFinite() && it >= 0.0 }
+            ?: return FixResult.Rejected(FixRejection.INVALID_ACCURACY)
+        if (accuracyMeters > MAX_HORIZONTAL_ACCURACY_METERS) {
+            return FixResult.Rejected(FixRejection.WEAK_ACCURACY)
+        }
+
+        val providerSpeed = sample.speedMetersPerSecond?.takeIf { it in 0.0..MAX_SPEED_METERS_PER_SECOND }
+        val providerSpeedAccuracy = providerSpeed?.let {
+            sample.speedAccuracyMetersPerSecond?.takeIf { it.isFinite() && it >= 0.0 }
+        }
+        var speed = providerSpeed?.let { TrackSpeed(it, SpeedSource.PROVIDER, providerSpeedAccuracy) }
+        val sincePreviousNanos = previous?.let { fixTime - it.sample.elapsedRealtimeNanos } ?: 0L
+        val boundary = pendingBoundary ?: if (sincePreviousNanos >= FIX_GAP_NANOS) SegmentBoundary.FIX_GAP else null
+
+        if (previous != null && boundary == null) {
+            val previousAccuracy = checkNotNull(previous.sample.horizontalAccuracyMeters)
+            val accuracyRadius = maxOf(previousAccuracy, accuracyMeters)
+            val seconds = sincePreviousNanos / NANOS_PER_SECOND
+            val distance = greatCircleDistanceMeters(previous.sample, sample)
+            if (distance > MAX_SPEED_METERS_PER_SECOND * seconds + previousAccuracy + accuracyMeters) {
+                return FixResult.Rejected(FixRejection.IMPLAUSIBLE_JUMP)
+            }
+
+            val previousSpeed = previous.sample.speedMetersPerSecond
+            val stationary = previousSpeed != null && previousSpeed <= STATIONARY_SPEED_METERS_PER_SECOND &&
+                providerSpeed != null && providerSpeed <= STATIONARY_SPEED_METERS_PER_SECOND
+            if (distance > accuracyRadius || !stationary) distanceMeters += distance
+            observedNanos += sincePreviousNanos
+
+            if (speed == null && distance > accuracyRadius) {
+                val derivedSpeed = distance / seconds
+                if (derivedSpeed <= MAX_SPEED_METERS_PER_SECOND) {
+                    speed = TrackSpeed(derivedSpeed, SpeedSource.DERIVED)
+                }
+            }
+        }
+
+        val point = TrackPoint(
+            sample = sample.copy(
+                speedMetersPerSecond = providerSpeed,
+                speedAccuracyMetersPerSecond = providerSpeedAccuracy,
+                courseDegrees = sample.courseDegrees?.takeIf { it >= 0.0 && it < 360.0 },
+                altitude = sample.altitude?.takeIf { it.meters.isFinite() },
+            ),
+            sequence = (previous?.sequence ?: 0L) + 1L,
+            segmentOrdinal = when {
+                previous == null -> 1
+                boundary != null -> previous.segmentOrdinal + 1
+                else -> previous.segmentOrdinal
+            },
+            boundary = boundary,
+            speed = speed,
+        )
+        speed?.metersPerSecond?.let { maxSpeedMetersPerSecond = maxOf(maxSpeedMetersPerSecond ?: it, it) }
+        lastPoint = point
+        pendingBoundary = null
+        return FixResult.Accepted(point)
+    }
+
+    fun pause() {
+        check(activeSinceNanos != null) { "Pause requires an active recording" }
+        closeActiveInterval()
+        pendingBoundary = SegmentBoundary.PAUSE
+    }
+
+    fun resume() {
+        check(activeSinceNanos == null && !finished) { "Resume requires a paused recording" }
+        activeSinceNanos = elapsedRealtimeNanos()
+    }
+
+    fun breakContinuity(reason: SegmentBoundary) {
+        if (activeSinceNanos != null && pendingBoundary == null) pendingBoundary = reason
+    }
+
+    fun finish(): JourneyMetrics {
+        closeActiveInterval()
+        finished = true
+        return snapshot()
+    }
+
+    fun snapshot(): JourneyMetrics {
+        val activeNanos = activeSinceNanos?.let { elapsedRealtimeNanos() - it } ?: 0L
+        return JourneyMetrics(
+            mode = mode,
+            acceptedPoints = lastPoint?.sequence ?: 0L,
+            segmentCount = lastPoint?.segmentOrdinal ?: 0,
+            recordedDurationNanos = completedRecordingNanos + activeNanos,
+            observedDurationNanos = observedNanos,
+            measuredDistanceMeters = lastPoint?.let { distanceMeters },
+            maxSpeedMetersPerSecond = maxSpeedMetersPerSecond,
+        )
+    }
+
+    private fun closeActiveInterval() {
+        val startedAt = activeSinceNanos ?: return
+        completedRecordingNanos += elapsedRealtimeNanos() - startedAt
+        activeSinceNanos = null
+    }
+}
+
+private fun greatCircleDistanceMeters(from: LocationSample, to: LocationSample): Double {
+    val fromLatitude = Math.toRadians(from.latitudeDegrees)
+    val toLatitude = Math.toRadians(to.latitudeDegrees)
+    val longitudeDelta = (to.longitudeDegrees - from.longitudeDegrees + 540.0) % 360.0 - 180.0
+    val latTerm = sin((toLatitude - fromLatitude) / 2.0)
+    val lonTerm = sin(Math.toRadians(longitudeDelta) / 2.0)
+    val haversine = latTerm * latTerm + cos(fromLatitude) * cos(toLatitude) * lonTerm * lonTerm
+    return 2.0 * EARTH_RADIUS_METERS * asin(sqrt(haversine.coerceIn(0.0, 1.0)))
+}

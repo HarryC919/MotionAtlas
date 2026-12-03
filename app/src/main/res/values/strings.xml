@@ -10,5 +10,4 @@
     <string name="atlas_placeholder">The Atlas map is unavailable in this build.</string>
     <string name="journeys_placeholder">Saved journeys will appear here when recording is available.</string>
     <string name="statistics_placeholder">Distance and journey totals will appear here when recording is available.</string>
-    <string name="settings_placeholder">There are no settings in this build.</string>
 </resources>

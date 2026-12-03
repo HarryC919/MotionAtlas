@@ -1,9 +1,12 @@
 package com.android.motionatlas
 
+import android.util.Log
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -46,5 +49,27 @@ class MotionAtlasNavigationTest {
         compose.activityRule.scenario.recreate()
 
         compose.onNodeWithText("Journeys").assertIsSelected()
+    }
+
+    @Test
+    fun debugRailReplayCommitsThroughTheAndroidWorkers() {
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Replay a journey").performClick()
+        compose.waitUntil(12_000) {
+            compose.onAllNodesWithText("Rail").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+        }
+        compose.onNodeWithText("Rail").performClick()
+        compose.waitUntil(12_000) {
+            compose.onAllNodesWithText("Simulation complete")
+                .fetchSemanticsNodes(atLeastOneRootRequired = false).size == 1
+        }
+        compose.onNodeWithText("6 points, 2 segments").assertIsDisplayed()
+        val workers = listOf("motionatlas-acquisition", "motionatlas-processing", "motionatlas-storage")
+        val identities = workers.map { worker ->
+            compose.onNodeWithText(worker, substring = true).fetchSemanticsNode()
+                .config[SemanticsProperties.Text].single().text
+        }
+        Log.i("MotionAtlasReplayTest", identities.joinToString(", "))
+        pressBack()
     }
 }

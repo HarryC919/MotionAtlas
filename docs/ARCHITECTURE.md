@@ -1,6 +1,6 @@
 # MotionAtlas Architecture
 
-The current app is a single-module Compose navigation scaffold. This design is the implementation target for a local-first tracker. Road, Rail, Air and Water share one sampling, metrics and persistence pipeline. A journey has one stable mode and subtype ID. Labels and display units belong to the UI.
+The current Debug app includes a Compose navigation scaffold and synthetic replay through the tracking workers. This design is the implementation target for a local-first tracker. Road, Rail, Air and Water share one sampling, metrics and persistence pipeline. A journey has one stable mode and subtype ID. Labels and display units belong to the UI.
 
 ## Components
 
