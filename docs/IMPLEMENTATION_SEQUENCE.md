@@ -1,0 +1,36 @@
+# MotionAtlas Implementation Sequence
+
+The foundation reuses the native Compose starter and adds navigation, fixtures and engineering documentation. The next milestones implement [the architecture](ARCHITECTURE.md) in vertical slices. Each slice should pass the relevant checks in the [test plan](TEST_PLAN.md).
+
+## Course dates
+
+- **December 12, 2026.** Run the [Rail field trial](TEST_PLAN.md#rail-field-trial) on the OnePlus PLC110 in mainland China. Complete replay verification first, then verify a screen-locked walk on that phone before departure. Prepare a build that can select Rail, record with the screen locked, commit the journey and reopen it from history.
+- **December 17, 2026.** Submit the demo video, poster PDF, Word manual and source in one ZIP. Use the [portfolio plan and checklist](portfolio/README.md).
+
+## 1. Foundation
+
+- Keep the wrapper, version catalog, application ID and single app module. Add a resource-backed shell in `ui/` with Live, Atlas, Journeys, Statistics and Settings.
+- Exercise tab selection, Settings navigation and saved UI state with Compose instrumentation. Verify the build, JVM test harness, lint and Android test APK.
+- Record the SDK and provider decisions, introduce synthetic fixtures and document the physical device acceptance criteria.
+
+## 2. Replay-driven engine
+
+- Add immutable `LocationSample`, stable mode IDs, an injected monotonic clock and a `LocationSource` that sends samples with the subscription generation. Use the [baseline fixtures](../fixtures/replay_baseline.json) and a fake store through the same event contract that live recording will use.
+- Implement the state machine and pure metric accumulator in `domain/`, plus the named acquisition, processing and storage workers in `tracking/`. Wire a simple debug replay entry and immutable UI snapshots. Label every simulated journey.
+- Assert expected fixture totals, stale and invalid fixes, generation fencing, ordered Stop and queue saturation. Run replay with a deliberately slow store and record actual thread IDs and queue high-water marks.
+
+## 3. Durable recording and live location
+
+- Verify Room/KSP with a minimal database compile and Android test. Implement versioned schema, ordered batch transactions, finalization and interrupted-session recovery in `data/`. Verify rollback, reopen, cascade deletion and commit-before-Saved on the real SQLite path.
+- Integrate `LocationManager`, precise/coarse permission states and a user-started location foreground service with notification controls. Record a walk with the screen locked, return to the app, save and reopen the journey on the target phone.
+- Add persisted history and detail with bounded point reads, editing and confirmed deletion. Confirm that interrupted journeys and simulations are explicitly identified.
+
+## 4. Atlas and statistics
+
+- After the physical-device walk, qualify the [full AMap 3D Map SDK](adr/0005-map-provider.md) on the intended device and network in mainland China. Implement the map adapter with segmented paths, route filtering, bounded rendering and a route-only fallback.
+- Implement date-range and mode aggregates over saved live records. Verify alignment on a local route, antimeridian rendering, network loss and simulation exclusion.
+
+## 5. Evaluation and submission
+
+- Measure the replay baseline and background behavior using the [evaluation protocol](evaluation/README.md). Capture anonymized evidence from the release candidate.
+- Build the [course portfolio](portfolio/README.md) from working functionality and measured results. Revisit P1 only after the P0 criteria and a clean source build pass.

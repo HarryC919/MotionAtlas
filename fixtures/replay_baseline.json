@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "source": "simulation",
+  "coordinateReferenceSystem": "WGS84",
+  "utcBase": "2026-01-01T00:00:00Z",
+  "cases": [
+    {
+      "id": "road_constant_speed",
+      "mode": "road",
+      "subtype": "walk",
+      "events": [
+        { "type": "start", "tMs": 0 },
+        { "type": "fix", "tMs": 100, "lat": 0.0, "lon": 0.0, "horizontalAccuracyM": 1.0, "speedMps": 2.0 },
+        { "type": "fix", "tMs": 1100, "lat": 0.0, "lon": 0.00002, "horizontalAccuracyM": 1.0, "speedMps": 2.1 },
+        { "type": "fix", "tMs": 2100, "lat": 0.0, "lon": 0.00004, "horizontalAccuracyM": 1.0 },
+        { "type": "fix", "tMs": 3100, "lat": 0.0, "lon": 0.00006, "horizontalAccuracyM": 1.0, "speedMps": 2.3 },
+        { "type": "stop", "tMs": 4000 }
+      ],
+      "expected": {
+        "acceptedPoints": 4, "segments": 1, "recordedMs": 4000, "observedMs": 3000,
+        "distanceM": 6.672, "maxSpeedMps": 2.3
+      }
+    },
+    {
+      "id": "rail_pause_resume",
+      "mode": "rail",
+      "subtype": "high_speed_rail",
+      "events": [
+        { "type": "start", "tMs": 0 },
+        { "type": "fix", "tMs": 100, "lat": 0.0, "lon": 10.0, "horizontalAccuracyM": 3.0, "speedMps": 89.0 },
+        { "type": "fix", "tMs": 1100, "lat": 0.0, "lon": 10.0008, "horizontalAccuracyM": 3.0, "speedMps": 89.0 },
+        { "type": "fix", "tMs": 2100, "lat": 0.0, "lon": 10.0016, "horizontalAccuracyM": 3.0, "speedMps": 89.0 },
+        { "type": "pause", "tMs": 2200 },
+        { "type": "resume", "tMs": 7000 },
+        { "type": "fix", "tMs": 7100, "lat": 0.0, "lon": 10.0072, "horizontalAccuracyM": 3.0, "speedMps": 89.0 },
+        { "type": "fix", "tMs": 8100, "lat": 0.0, "lon": 10.0080, "horizontalAccuracyM": 3.0, "speedMps": 89.0 },
+        { "type": "fix", "tMs": 9100, "lat": 0.0, "lon": 10.0088, "horizontalAccuracyM": 3.0, "speedMps": 89.0 },
+        { "type": "stop", "tMs": 9400 }
+      ],
+      "expected": {
+        "acceptedPoints": 6, "segments": 2, "recordedMs": 4600, "observedMs": 4000,
+        "distanceM": 355.824, "maxSpeedMps": 89.0
+      }
+    },
+    {
+      "id": "air_antimeridian_and_gap",
+      "mode": "air",
+      "subtype": "commercial_flight",
+      "events": [
+        { "type": "start", "tMs": 0 },
+        { "type": "fix", "tMs": 100, "lat": 0.0, "lon": 179.997, "horizontalAccuracyM": 12.0, "speedMps": 221.0, "altitudeM": 10450.0, "altitudeDatum": "wgs84_ellipsoid" },
+        { "type": "fix", "tMs": 1100, "lat": 0.0, "lon": 179.999, "horizontalAccuracyM": 12.0, "speedMps": 222.0, "altitudeM": 10460.0, "altitudeDatum": "wgs84_ellipsoid" },
+        { "type": "fix", "tMs": 2100, "lat": 0.0, "lon": -179.999, "horizontalAccuracyM": 12.0, "speedMps": 222.0 },
+        { "type": "fix", "tMs": 3100, "lat": 0.0, "lon": -179.997, "horizontalAccuracyM": 12.0, "speedMps": 223.0, "altitudeM": 10455.0, "altitudeDatum": "wgs84_ellipsoid" },
+        { "type": "fix", "tMs": 9100, "lat": 0.0, "lon": -179.985, "horizontalAccuracyM": 12.0, "speedMps": 223.0 },
+        { "type": "fix", "tMs": 10100, "lat": 0.0, "lon": -179.983, "horizontalAccuracyM": 12.0, "speedMps": 223.0 },
+        { "type": "stop", "tMs": 10500 }
+      ],
+      "expected": {
+        "acceptedPoints": 6, "segments": 2, "recordedMs": 10500, "observedMs": 4000,
+        "distanceM": 889.561, "maxSpeedMps": 223.0
+      }
+    },
+    {
+      "id": "water_derived_speed",
+      "mode": "water",
+      "subtype": "ferry",
+      "events": [
+        { "type": "start", "tMs": 0 },
+        { "type": "fix", "tMs": 100, "lat": 0.0, "lon": -30.0, "horizontalAccuracyM": 2.0 },
+        { "type": "fix", "tMs": 1100, "lat": 0.0, "lon": -29.9999, "horizontalAccuracyM": 2.0 },
+        { "type": "fix", "tMs": 2100, "lat": 0.0, "lon": -29.9998, "horizontalAccuracyM": 2.0 },
+        { "type": "fix", "tMs": 3100, "lat": 0.0, "lon": -29.9997, "horizontalAccuracyM": 2.0 },
+        { "type": "stop", "tMs": 4000 }
+      ],
+      "expected": {
+        "acceptedPoints": 4, "segments": 1, "recordedMs": 4000, "observedMs": 3000,
+        "distanceM": 33.359, "maxSpeedMps": 11.120
+      }
+    }
+  ]
+}
