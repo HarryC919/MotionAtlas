@@ -1,0 +1,83 @@
+<resources>
+    <string name="mode_road">Road</string>
+    <string name="mode_rail">Rail</string>
+    <string name="mode_air">Air</string>
+    <string name="mode_water">Water</string>
+    <string name="subtype_walk">Walk</string>
+    <string name="subtype_run">Run</string>
+    <string name="subtype_bicycle">Bicycle</string>
+    <string name="subtype_car">Car</string>
+    <string name="subtype_bus">Bus</string>
+    <string name="subtype_high_speed_rail">High-speed rail</string>
+    <string name="subtype_conventional_rail">Conventional train</string>
+    <string name="subtype_metro">Metro</string>
+    <string name="subtype_tram">Tram</string>
+    <string name="subtype_commercial_flight">Commercial flight</string>
+    <string name="subtype_general_aviation">General aviation</string>
+    <string name="subtype_ferry">Ferry</string>
+    <string name="subtype_boat">Boat</string>
+    <string name="subtype_cruise">Cruise</string>
+    <string name="subtype_other">Other</string>
+
+    <string name="location_permission_missing">Allow location access for live readings.</string>
+    <string name="location_permission_approximate">Precise location is required to record a journey.</string>
+    <string name="location_allow">Allow location</string>
+    <string name="location_allow_precise">Allow precise location</string>
+    <string name="location_settings">App settings</string>
+    <string name="location_unavailable">GPS is off or unavailable.</string>
+    <string name="location_enable">Location settings</string>
+    <string name="location_waiting">Finding GPS signal…</string>
+    <string name="location_approximate_waiting">Waiting for approximate location…</string>
+    <string name="location_approximate_unavailable">Approximate location is unavailable.</string>
+    <string name="location_stale">GPS fix is stale</string>
+    <string name="location_weak">Weak GPS signal</string>
+    <string name="location_rejected">GPS fix rejected</string>
+    <string name="location_accuracy">GPS accuracy %1$.0f m</string>
+    <string name="location_coordinates">%1$.5f°, %2$.5f°</string>
+    <string name="location_coarse_coordinates">Approximate location %1$.2f°, %2$.2f°</string>
+    <string name="location_speed_unavailable">Speed unavailable</string>
+    <string name="location_speed_kmh">%1$.1f km/h</string>
+    <string name="location_speed_knots">%1$.1f kn</string>
+    <string name="location_elevation">GNSS altitude %1$.0f m above the WGS84 ellipsoid</string>
+    <string name="location_course">Course %1$.0f°</string>
+
+    <string name="recording_channel">Journey recording</string>
+    <string name="recording_start">Start recording</string>
+    <string name="recording_starting">Starting recording…</string>
+    <string name="recording_active">Recording journey</string>
+    <string name="recording_pause">Pause</string>
+    <string name="recording_paused">Recording paused</string>
+    <string name="recording_resume">Resume</string>
+    <string name="recording_stop">Stop and save</string>
+    <string name="recording_saving">Saving journey…</string>
+    <string name="recording_saved">Journey saved</string>
+    <string name="recording_interrupted">Journey interrupted</string>
+    <string name="recording_failed">The journey could not be saved.</string>
+    <string name="recording_start_failed">Recording could not start. Try again while this screen is visible.</string>
+    <string name="recording_location_unavailable">Enable precise location and GPS to start recording.</string>
+    <string name="recording_storage_failed">Journey storage is unavailable.</string>
+    <string name="recording_enable_notifications">Enable notification controls</string>
+    <string name="recording_no_fixes">No usable location fixes</string>
+    <string name="recording_dropped">Dropped fixes %1$d</string>
+    <string name="recording_elapsed">Recorded %1$s</string>
+    <string name="recording_observed">Time with usable fixes %1$s</string>
+    <string name="recording_clock">%1$d:%2$02d:%3$02d</string>
+    <string name="recording_distance">Measured distance %1$.0f m</string>
+    <string name="recording_max_speed">Top speed %1$s</string>
+    <string name="recording_path_counts">%1$s, %2$s</string>
+    <plurals name="recording_points">
+        <item quantity="one">%1$d point</item>
+        <item quantity="other">%1$d points</item>
+    </plurals>
+    <plurals name="recording_segments">
+        <item quantity="one">%1$d segment</item>
+        <item quantity="other">%1$d segments</item>
+    </plurals>
+
+    <string name="journeys_empty">Saved journeys will appear here.</string>
+    <string name="journeys_loading">Loading journeys…</string>
+    <string name="journeys_load_failed">Journeys could not be loaded.</string>
+    <string name="journey_name">%1$s · %2$s</string>
+    <string name="journey_started">Started %1$s</string>
+    <string name="journey_ended">Ended %1$s</string>
+</resources>

@@ -81,6 +81,20 @@ class JourneyAccumulatorTest {
     }
 
     @Test
+    fun providerLossKeepsTheBoundaryWhenTheFirstReturningFixIsWeak() {
+        accepted(fix(0))
+        elapsedMillis = 1_000
+        val weak = fix(1_000).copy(horizontalAccuracyMeters = 80.0, followsProviderLoss = true)
+        assertEquals(FixResult.Rejected(FixRejection.WEAK_ACCURACY), journey.record(weak))
+        elapsedMillis = 2_000
+        val next = accepted(fix(2_000, longitude = 0.0001))
+
+        assertEquals(2, next.segmentOrdinal)
+        assertEquals(SegmentBoundary.PROVIDER_LOST, next.boundary)
+        assertEquals(0L, journey.snapshot().observedDurationNanos)
+    }
+
+    @Test
     fun stoppingWhilePausedKeepsNoFixMetricsUnavailable() {
         elapsedMillis = 2_000
         journey.pause()

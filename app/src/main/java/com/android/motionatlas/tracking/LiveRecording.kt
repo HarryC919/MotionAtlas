@@ -1,0 +1,199 @@
+package com.android.motionatlas.tracking
+
+import android.content.Context
+import android.content.Intent
+import android.location.LocationManager
+import androidx.activity.ComponentActivity
+import androidx.annotation.MainThread
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import com.android.motionatlas.MotionAtlasApplication
+import com.android.motionatlas.data.JourneyEntity
+import com.android.motionatlas.data.MotionAtlasDatabase
+import com.android.motionatlas.data.RoomJourneyStore
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+internal enum class LiveCommand { PAUSE, RESUME, STOP }
+internal enum class StartProblem { LOCATION, SERVICE, STORAGE }
+
+internal data class LiveRecordingState(
+    val occupied: Boolean = false,
+    val snapshot: RecordingSnapshot = RecordingSnapshot(),
+    val problem: StartProblem? = null,
+    val pendingCommand: LiveCommand? = null,
+    val requestedJourneyId: UUID? = null,
+)
+
+/** Main owns the service lease. The engine keeps sole ownership of recording state. */
+internal class LiveRecording(private val context: MotionAtlasApplication) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val location = LiveLocation(context, scope)
+    private val database by lazy { MotionAtlasDatabase.open(context, "motionatlas-live.db") }
+    private val recoveryGate = Mutex()
+    private var recovered = false // Protected by recoveryGate.
+    private val mutableState = MutableStateFlow(LiveRecordingState())
+    val state = mutableState.asStateFlow()
+    val previewFix = location.fix
+    private var request: RecordingSpec? = null
+    private var engine: RecordingEngine? = null
+    private var mirror: Job? = null
+
+    init {
+        scope.launch {
+            try {
+                prepareDatabase()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (!state.value.occupied) mutableState.value = LiveRecordingState(problem = StartProblem.STORAGE)
+            }
+        }
+    }
+
+    @MainThread
+    fun preview(provider: String): AutoCloseable = location.showPreview(provider)
+
+    @MainThread
+    fun requestStart(activity: ComponentActivity, spec: RecordingSpec) {
+        if (state.value.occupied || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        if (activity.locationAccess() != LocationAccess.PRECISE || !activity.providerEnabled(LocationManager.GPS_PROVIDER)) {
+            startFailed(StartProblem.LOCATION)
+            return
+        }
+        request = spec
+        mutableState.value = LiveRecordingState(
+            occupied = true,
+            snapshot = RecordingSnapshot(phase = RecordingPhase.STARTING),
+            requestedJourneyId = UUID.randomUUID(),
+        )
+        location.setRecording(true)
+        try {
+            val launch = Intent(context, RecordingService::class.java).setAction(RecordingService.ACTION_START)
+            ContextCompat.startForegroundService(activity, launch)
+        } catch (_: RuntimeException) {
+            startFailed(StartProblem.SERVICE)
+        }
+    }
+
+    @MainThread
+    fun takeRequest(): RecordingSpec? = request.also { request = null }
+
+    @MainThread
+    fun startFailed(problem: StartProblem) {
+        request = null
+        mutableState.value = LiveRecordingState(problem = problem)
+        location.setRecording(false)
+    }
+
+    @MainThread
+    suspend fun begin(spec: RecordingSpec): RecordingEngine {
+        prepareDatabase()
+        val active = location.createEngine(RoomJourneyStore(database))
+        val current = state.value
+        val id = checkNotNull(current.requestedJourneyId)
+        val earlyStop = if (current.pendingCommand == LiveCommand.STOP) requestedStopResult() else null
+        if (active.start(spec, id, stopOnOpen = earlyStop) != Submission.QUEUED) {
+            active.close()
+            error("The new recording engine refused its start request")
+        }
+        engine = active
+        mirror = scope.launch {
+            active.state.collect { snapshot ->
+                if (snapshot.phase != RecordingPhase.IDLE && snapshot.phase != RecordingPhase.CLOSED) {
+                    val previous = state.value
+                    val pending = previous.pendingCommand?.takeIf { it.isAwaiting(snapshot.phase) }
+                    mutableState.value = previous.copy(snapshot = snapshot, pendingCommand = pending)
+                }
+            }
+        }
+        return active
+    }
+
+    @MainThread
+    fun command(journeyId: UUID, command: LiveCommand) {
+        val current = state.value
+        if (current.requestedJourneyId != journeyId || !current.occupied) return
+        val active = engine
+        if (active == null) {
+            if (command == LiveCommand.STOP) mutableState.value = current.copy(pendingCommand = LiveCommand.STOP)
+            return
+        }
+        val submission = when (command) {
+            LiveCommand.PAUSE -> active.pause(journeyId)
+            LiveCommand.RESUME -> active.resume(journeyId)
+            LiveCommand.STOP -> if (requestedStopResult() == RecordingResult.SAVED) active.stop(journeyId)
+                else active.interrupt(journeyId)
+        }
+        if (submission == Submission.QUEUED) mutableState.value = state.value.copy(pendingCommand = command)
+    }
+
+    private fun requestedStopResult(): RecordingResult = if (context.locationAccess() == LocationAccess.PRECISE) {
+        RecordingResult.SAVED
+    } else {
+        RecordingResult.INTERRUPTED
+    }
+
+    @MainThread
+    fun release(active: RecordingEngine) {
+        active.close()
+        scope.launch {
+            val completed = active.state.first { it.phase == RecordingPhase.CLOSED }
+            val phase = when (completed.committedResult) {
+                RecordingResult.SAVED -> RecordingPhase.SAVED
+                RecordingResult.INTERRUPTED -> RecordingPhase.INTERRUPTED
+                null -> RecordingPhase.ERROR
+            }
+            if (phase == RecordingPhase.ERROR) {
+                try {
+                    withContext(Dispatchers.IO) { RoomJourneyStore(database).recoverInterrupted() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    recoveryGate.withLock { recovered = false }
+                }
+            }
+            mirror?.cancel()
+            mirror = null
+            engine = null
+            mutableState.value = LiveRecordingState(snapshot = completed.copy(phase = phase))
+            location.setRecording(false)
+        }
+    }
+
+    suspend fun recentJourneys(): List<JourneyEntity> = withContext(Dispatchers.IO) {
+        prepareDatabase()
+        database.journeys().recentClosed(JourneySource.LIVE, limit = 50)
+    }
+
+    private suspend fun prepareDatabase() = withContext(Dispatchers.IO) {
+        recoveryGate.withLock {
+            if (!recovered) {
+                RoomJourneyStore(database).recoverInterrupted()
+                recovered = true
+            }
+        }
+    }
+
+    companion object {
+        @MainThread
+        fun get(context: Context): LiveRecording = (context.applicationContext as MotionAtlasApplication).liveRecording
+    }
+}
+
+private fun LiveCommand.isAwaiting(phase: RecordingPhase): Boolean = when (this) {
+    LiveCommand.PAUSE -> phase == RecordingPhase.RECORDING
+    LiveCommand.RESUME -> phase == RecordingPhase.PAUSED
+    LiveCommand.STOP -> phase == RecordingPhase.STARTING || phase == RecordingPhase.RECORDING || phase == RecordingPhase.PAUSED
+}

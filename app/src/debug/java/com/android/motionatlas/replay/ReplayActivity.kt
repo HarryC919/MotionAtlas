@@ -1,9 +1,6 @@
 package com.android.motionatlas.replay
 
 import android.os.Bundle
-import android.os.Handler
-import android.os.HandlerThread
-import android.os.Process
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -25,6 +22,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -36,11 +34,12 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.android.motionatlas.R
+import com.android.motionatlas.data.JourneyEntity
+import com.android.motionatlas.data.JourneyStatus
 import com.android.motionatlas.domain.TransportMode
-import com.android.motionatlas.tracking.ACQUISITION_THREAD
-import com.android.motionatlas.tracking.AcquisitionThread
 import com.android.motionatlas.tracking.RecordingPhase
 import com.android.motionatlas.tracking.RecordingSnapshot
+import com.android.motionatlas.ui.label
 import com.android.motionatlas.ui.theme.MotionAtlasTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +77,16 @@ private fun ReplayScreen(onBack: () -> Unit) {
     val snapshot by updates.collectAsState()
     var running by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var historyRevision by remember { mutableIntStateOf(0) }
+    val history by produceState<Result<List<JourneyEntity>>?>(null, context, historyRevision) {
+        value = try {
+            Result.success(ReplayPersistence.recent(context))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -104,10 +113,8 @@ private fun ReplayScreen(onBack: () -> Unit) {
                         updates.value = null
                         scope.launch {
                             try {
-                                withContext(Dispatchers.Default) {
-                                    updates.value = replayFixture(fixture, HandlerAcquisitionThread(), Process::myTid) {
-                                        updates.value = it
-                                    }
+                                updates.value = ReplayPersistence.run(context, fixture) {
+                                    updates.value = it
                                 }
                             } catch (_: TimeoutCancellationException) {
                                 failed = true
@@ -117,6 +124,7 @@ private fun ReplayScreen(onBack: () -> Unit) {
                                 failed = true
                             } finally {
                                 running = false
+                                historyRevision++
                             }
                         }
                     },
@@ -129,6 +137,11 @@ private fun ReplayScreen(onBack: () -> Unit) {
             } else {
                 snapshot?.let { ReplayStatus(it) }
             }
+            if (history?.isFailure == true) {
+                Text(stringResource(R.string.replay_history_error), color = MaterialTheme.colorScheme.error)
+            }
+            val saved = history?.getOrNull().orEmpty()
+            if (saved.isNotEmpty()) ReplayHistory(saved)
         }
     }
 }
@@ -147,13 +160,7 @@ private fun ReplayStatus(snapshot: RecordingSnapshot) {
     HorizontalDivider()
     Text(stringResource(phase), style = MaterialTheme.typography.titleLarge)
     snapshot.metrics?.let { metrics ->
-        val points = pluralStringResource(
-            R.plurals.replay_points,
-            metrics.acceptedPoints.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            metrics.acceptedPoints,
-        )
-        val segments = pluralStringResource(R.plurals.replay_segments, metrics.segmentCount, metrics.segmentCount)
-        Text(stringResource(R.string.replay_counts, points, segments))
+        Text(replayCounts(metrics.acceptedPoints, metrics.segmentCount))
         metrics.measuredDistanceMeters?.let { Text(stringResource(R.string.replay_distance, it)) }
     }
     val details = snapshot.diagnostics
@@ -163,23 +170,34 @@ private fun ReplayStatus(snapshot: RecordingSnapshot) {
     Text(stringResource(R.string.replay_queue, details.sampleQueueHighWater, details.committedPoints))
 }
 
-private val TransportMode.label: Int
-    get() = when (this) {
-        TransportMode.ROAD -> R.string.replay_road
-        TransportMode.RAIL -> R.string.replay_rail
-        TransportMode.AIR -> R.string.replay_air
-        TransportMode.WATER -> R.string.replay_water
+@Composable
+private fun ReplayHistory(journeys: List<JourneyEntity>) {
+    HorizontalDivider()
+    Text(stringResource(R.string.replay_history), style = MaterialTheme.typography.titleLarge)
+    for (journey in journeys) {
+        val mode = TransportMode.entries.first { it.id == journey.modeId }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(
+                    R.string.replay_history_item,
+                    stringResource(mode.label),
+                    replayCounts(journey.acceptedPoints, journey.segmentCount),
+                ),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            journey.measuredDistanceMeters?.let { Text(stringResource(R.string.replay_distance, it)) }
+            if (journey.status == JourneyStatus.INTERRUPTED) Text(stringResource(R.string.replay_interrupted))
+        }
     }
+}
 
-private class HandlerAcquisitionThread : AcquisitionThread {
-    private val thread = HandlerThread(ACQUISITION_THREAD).apply { start() }
-    private val handler = Handler(thread.looper)
-
-    override fun post(task: Runnable) {
-        check(handler.post(task))
-    }
-
-    override fun close() {
-        thread.quitSafely()
-    }
+@Composable
+private fun replayCounts(acceptedPoints: Long, segmentCount: Int): String {
+    val points = pluralStringResource(
+        R.plurals.replay_points,
+        acceptedPoints.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+        acceptedPoints,
+    )
+    val segments = pluralStringResource(R.plurals.replay_segments, segmentCount, segmentCount)
+    return stringResource(R.string.replay_counts, points, segments)
 }

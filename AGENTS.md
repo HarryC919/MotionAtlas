@@ -11,3 +11,4 @@ MotionAtlas is a DKU COMPSCI 306 final project for measuring and recording Road,
 - Keep credentials, keystores, local configuration and identifiable traces outside version control. Use synthetic or consented redacted data and keep exact locations out of routine logs.
 - Run `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` and `./gradlew :app:connectedDebugAndroidTest` when a target is available. Record results and actual thread evidence in [evaluation](docs/evaluation/README.md).
 - Package the video, poster PDF, Word manual and source together in one ZIP. Use the [portfolio checklist](docs/portfolio/README.md).
+- For a fresh installation of the app or its test package on the real test phone, ask the owner to complete the security scan and confirm that installation has finished before testing. For an in-place update, verify successful installation and proceed directly to device testing.

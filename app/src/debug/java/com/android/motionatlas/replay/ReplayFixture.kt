@@ -21,9 +21,11 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
@@ -83,6 +85,7 @@ internal data class ReplayStep(val elapsedMillis: Long, val action: ReplayAction
 internal suspend fun replayFixture(
     fixture: ReplayFixture,
     acquisition: AcquisitionThread,
+    store: JourneyStore = ReplayStore(),
     osThreadId: () -> Int? = { null },
     observe: (RecordingSnapshot) -> Unit = {},
 ): RecordingSnapshot = coroutineScope {
@@ -90,7 +93,7 @@ internal suspend fun replayFixture(
     val source = ReplaySource(acquisition)
     val engine = RecordingEngine(
         source,
-        ReplayStore(),
+        store,
         acquisition,
         { MILLISECONDS.toNanos(elapsed.get()) },
         { fixture.utcBaseMillis + elapsed.get() },
@@ -126,6 +129,9 @@ internal suspend fun replayFixture(
     } finally {
         observer.cancel()
         engine.close()
+        withContext(NonCancellable) {
+            engine.state.first { it.phase == RecordingPhase.CLOSED }
+        }
     }
 }
 

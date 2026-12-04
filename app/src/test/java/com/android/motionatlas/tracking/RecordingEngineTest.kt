@@ -53,7 +53,8 @@ class RecordingEngineTest {
     fun resumedRecordingRejectsTheRetiredSubscription() = Harness().use { h ->
         val id = h.start()
         h.send(listOf(100))
-        h.await { it.metrics?.acceptedPoints == 1L }
+        val first = h.await { it.metrics?.acceptedPoints == 1L }
+        assertEquals(MILLISECONDS.toNanos(100), first.latestPoint?.sample?.elapsedRealtimeNanos)
         h.advanceTo(200)
         assertEquals(Submission.QUEUED, h.engine.pause(id))
         val paused = h.await { it.phase == RecordingPhase.PAUSED && it.diagnostics.committedPoints == 1L }
@@ -63,6 +64,8 @@ class RecordingEngineTest {
         assertEquals(Submission.QUEUED, h.engine.resume(id))
         val resumed = h.await { it.phase == RecordingPhase.RECORDING && it.acquisitionReady }
         assertNotEquals(h.firstGeneration, resumed.generation)
+        assertNull(resumed.latestFix)
+        assertNull(resumed.latestPoint)
         h.send(listOf(500), subscriptionIndex = 0)
         h.send(listOf(600), subscriptionIndex = 1)
         h.await { it.diagnostics.staleFixes == 1L && it.metrics?.acceptedPoints == 2L }
@@ -130,6 +133,32 @@ class RecordingEngineTest {
         val saved = h.await { it.phase == RecordingPhase.SAVED }
         assertEquals(0L, saved.metrics?.recordedDurationNanos)
         assertEquals(0L, saved.metrics?.acceptedPoints)
+        assertEquals(0, h.acquisition.call { h.source.subscriptionCount })
+    }
+
+    @Test
+    fun aStopAlreadyRequestedWhenStartingNeverSubscribes() = Harness().use { h ->
+        val id = UUID.randomUUID()
+        assertEquals(Submission.QUEUED, h.engine.start(spec, id, stopOnOpen = RecordingResult.SAVED))
+
+        val saved = h.await { it.phase == RecordingPhase.SAVED }
+        assertEquals(id, saved.journey?.id)
+        assertEquals(0L, saved.metrics?.acceptedPoints)
+        assertEquals(0, h.acquisition.call { h.source.subscriptionCount })
+    }
+
+    @Test
+    fun stopCanTargetTheQueuedStartBeforeTheFirstSnapshot() = Harness().use { h ->
+        val id = UUID.randomUUID()
+        val gate = h.blockProcessorOnNextWallTimeRead()
+        assertEquals(Submission.QUEUED, h.engine.start(spec, id))
+        gate.awaitEntry()
+        assertEquals(Submission.QUEUED, h.engine.stop(id))
+        assertEquals(Submission.COALESCED, h.engine.stop(id))
+        gate.release()
+
+        val saved = h.await { it.phase == RecordingPhase.SAVED }
+        assertEquals(id, saved.journey?.id)
         assertEquals(0, h.acquisition.call { h.source.subscriptionCount })
     }
 

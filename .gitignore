@@ -4,6 +4,7 @@
 /.idea/
 .DS_Store
 /build
+/app/release/
 /captures
 .externalNativeBuild
 .cxx
@@ -16,4 +17,5 @@
 *.p12
 /fixtures/private/
 /exports/
+/tmp/
 /docs/example/

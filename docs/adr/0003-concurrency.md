@@ -1,6 +1,6 @@
 # ADR 0003 · Ordered Tracking Workers
 
-**Status** Implemented for synthetic replay. Platform GNSS and durable Room storage are the next milestone.
+**Status** Implemented for synthetic replay and service-owned platform location. The [screen-locked Road walk](../evaluation/README.md#screen-locked-road-walk) passed on the OnePlus PLC110.
 
 ## Decision
 
@@ -18,4 +18,6 @@ The Debug entry uses an Android acquisition HandlerThread and the common process
 
 The acquisition adapter fences retired generations before admitting a fix. The processor also checks generation and phase on dequeue so it can preserve the ordered Stop prefix. A coalesced diagnostic wake counts retired callbacks outside the sample slots. Source reconciliation retains a failed removal handle and makes one retry per reconciliation. If cleanup remains blocked, the engine fences incoming fixes, commits an interrupted result, rejects a new Start and makes a final removal attempt at shutdown.
 
-The storage interface acknowledges each operation after its transaction result. The Debug implementation checks ordered batches and commit totals in memory. Closing the engine retains the last committed outcome in its immutable snapshot. [Replay evidence](../evaluation/README.md#threaded-replay)
+The storage interface acknowledges each operation after its transaction result. Debug replay writes ordered batches and final totals to Room from the storage worker. Host tests can hold or fail a write through the same interface. Closing the engine retains the last committed outcome in its immutable snapshot. [Storage ADR](0004-storage.md), [Replay evidence](../evaluation/README.md)
+
+Live recording uses the same queues and acknowledgements. The app reserves the journey ID before launching the service so Stop can target a pending request. A Stop latched before engine submission travels with Start and leaves the location listener detached throughout opening and finalization. [Live verification](../evaluation/README.md#live-recording-in-the-android-17-emulator)

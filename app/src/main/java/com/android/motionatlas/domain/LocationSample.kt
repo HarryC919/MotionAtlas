@@ -11,6 +11,7 @@ internal data class LocationSample(
     val speedAccuracyMetersPerSecond: Double? = null,
     val courseDegrees: Double? = null,
     val altitude: Altitude? = null,
+    val followsProviderLoss: Boolean = false,
 )
 
 internal data class Altitude(val meters: Double, val datum: AltitudeDatum)

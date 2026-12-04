@@ -1,5 +1,6 @@
 package com.android.motionatlas.ui
 
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
@@ -16,30 +17,40 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.android.motionatlas.R
+import com.android.motionatlas.tracking.LiveRecording
 
-private enum class HomeTab(
-    @get:StringRes val label: Int,
-    @get:StringRes val message: Int
-) {
-    LIVE(R.string.tab_live, R.string.live_placeholder),
-    ATLAS(R.string.tab_atlas, R.string.atlas_placeholder),
-    JOURNEYS(R.string.tab_journeys, R.string.journeys_placeholder),
-    STATISTICS(R.string.tab_statistics, R.string.statistics_placeholder)
+private enum class HomeTab(@get:StringRes val label: Int) {
+    LIVE(R.string.tab_live),
+    ATLAS(R.string.tab_atlas),
+    JOURNEYS(R.string.tab_journeys),
+    STATISTICS(R.string.tab_statistics)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MotionAtlasApp() {
+internal fun MotionAtlasApp(activity: ComponentActivity, liveRequest: Int) {
     var selectedTab by rememberSaveable { mutableStateOf(HomeTab.LIVE) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    val live = remember(activity) { LiveRecording.get(activity) }
+    val tabState = rememberSaveableStateHolder()
+
+    LaunchedEffect(liveRequest) {
+        if (liveRequest > 0) {
+            settingsOpen = false
+            selectedTab = HomeTab.LIVE
+        }
+    }
 
     BackHandler(enabled = settingsOpen || selectedTab != HomeTab.LIVE) {
         if (settingsOpen) {
@@ -85,15 +96,22 @@ internal fun MotionAtlasApp() {
                 }
             }
 
-            if (settingsOpen) {
-                SettingsContent()
-            } else {
-                Text(
-                    text = stringResource(selectedTab.message),
-                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
-                    style = MaterialTheme.typography.bodyLarge
-                )
+            when {
+                settingsOpen -> SettingsContent()
+                selectedTab == HomeTab.LIVE -> tabState.SaveableStateProvider(HomeTab.LIVE.name) { LiveScreen(activity, live) }
+                selectedTab == HomeTab.JOURNEYS -> tabState.SaveableStateProvider(HomeTab.JOURNEYS.name) { JourneysScreen(activity, live) }
+                selectedTab == HomeTab.ATLAS -> Placeholder(R.string.atlas_placeholder)
+                else -> Placeholder(R.string.statistics_placeholder)
             }
         }
     }
+}
+
+@Composable
+private fun Placeholder(@StringRes message: Int) {
+    Text(
+        text = stringResource(message),
+        modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+        style = MaterialTheme.typography.bodyLarge,
+    )
 }

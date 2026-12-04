@@ -1,6 +1,6 @@
 # MotionAtlas
 
-MotionAtlas is a native Android course project for live movement measurements and a local history of recorded journeys across road, rail, air and water. The current Debug app provides a navigable Compose shell and a synthetic replay screen.
+MotionAtlas is a native Android course project for live movement measurements and a local history of recorded journeys across road, rail, air and water. The Debug build also includes a synthetic replay screen.
 
 ## Prerequisites
 
@@ -29,11 +29,13 @@ adb shell am start -n com.android.motionatlas/.MainActivity
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Build observations, test counts and device scope are recorded separately. [Foundation verification](docs/evaluation/FOUNDATION.md)
 
-In the Debug build, open **Settings → Replay a journey** and select a mode. The screen runs the checked-in synthetic route and displays its measured summary, worker thread IDs and queue counts. This run uses in-memory storage. [Replay evidence](docs/evaluation/README.md#threaded-replay)
+In **Live**, choose a mode and subtype, grant precise location and tap **Start recording**. Pause, resume and stop from the app or from the recording notification when notifications are enabled. The **Journeys** tab opens saved and interrupted summaries. Approximate location can provide a preview when the platform network provider is available.
+
+In the Debug build, open **Settings → Replay a journey** and select a mode. The screen runs the checked-in synthetic route and displays its measured summary, worker thread IDs and queue counts. The Debug Room database retains the route and its summary. Reopen the replay screen to see the latest simulations under **Replay history**. [Replay evidence](docs/evaluation/README.md)
 
 ## Location, maps and credentials
 
-The proposed pipeline uses platform GNSS and deterministic replay, a single owner for tracking state, and ordered Room transactions on a dedicated writer. Acquisition, processing and storage will be measured on distinct workers. Atlas will use the full AMap 3D Map SDK for the demonstration in mainland China. Keep the map key in ignored local configuration. [Architecture](docs/ARCHITECTURE.md), [Map provider ADR](docs/adr/0005-map-provider.md)
+Live recording and deterministic replay use distinct acquisition, processing and storage workers and ordered Room transactions on a dedicated writer. The OnePlus PLC110 passed a screen-locked GPS walk and journey readback. Atlas will use the full AMap 3D Map SDK for the demonstration in mainland China. Keep the map key in ignored local configuration. [Architecture](docs/ARCHITECTURE.md), [Walk verification](docs/evaluation/README.md#screen-locked-road-walk), [Map provider ADR](docs/adr/0005-map-provider.md)
 
 ## Development references
 

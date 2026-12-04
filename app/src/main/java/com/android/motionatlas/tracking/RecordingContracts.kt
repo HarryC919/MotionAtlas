@@ -29,7 +29,11 @@ internal data class RecordingSpec(
 
 internal data class RecordingHeader(val id: UUID, val spec: RecordingSpec, val startedAtUtcMillis: Long)
 
-internal data class RecordingBatch(val points: List<TrackPoint>, val checkpoint: JourneyMetrics)
+internal data class RecordingBatch(
+    val points: List<TrackPoint>,
+    val checkpoint: JourneyMetrics,
+    val checkpointAtUtcMillis: Long,
+)
 
 internal enum class RecordingResult { SAVED, INTERRUPTED }
 
@@ -92,6 +96,8 @@ internal data class RecordingSnapshot(
     val acquisitionReady: Boolean = false,
     val sourceAvailable: Boolean = true,
     val metrics: JourneyMetrics? = null,
+    val latestFix: LocationSample? = null,
+    val latestPoint: TrackPoint? = null,
     val failure: RecordingFailure? = null,
     val committedResult: RecordingResult? = null,
     val diagnostics: RecordingDiagnostics = RecordingDiagnostics(),

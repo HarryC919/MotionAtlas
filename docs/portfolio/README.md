@@ -2,7 +2,7 @@
 
 Base the deliverables on the shipped functionality and observed evidence. The [project brief](../MotionAtlas_Project_Brief.md#3-course-requirements-provided-by-student) summarizes the instructor examples and the submission requirements.
 
-The submission deadline is December 17, 2026. Use the instructor examples for format and level of detail in the curve-graded submission.
+After the December 12, 2026 Rail field trial, record the demo and prepare the poster, Word manual and remaining submission files. Submit the portfolio by December 17, 2026. Use the instructor examples for format and level of detail in the curve-graded submission. [Project schedule](../IMPLEMENTATION_SEQUENCE.md#course-dates)
 
 ## Poster outline
 

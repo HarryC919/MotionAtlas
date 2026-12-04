@@ -1,13 +1,17 @@
 # ADR 0004 · Local Journey Storage
 
-**Status** Selected design, pending a Room/KSP build and database validation.
+**Status** Implemented for replay and live recording. Debug replay and the screen-locked Road walk both passed on the OnePlus PLC110.
 
 ## Decision
 
-Store Journey and TrackPoint in a Room database using the app's private database directory. Use composite point identity, indexed history queries and cascade deletion. An opening transaction precedes any points, each batch commits a checkpoint, and a final transaction marks the journey Saved and commits final metrics. Keep unfinished journeys from the last committed checkpoint on process restart. Export through the document picker later. [Data model and consistency](../ARCHITECTURE.md#data-model-and-consistency)
+Store journeys and WGS84 track points in the app's private Room database. Use a composite point key, indexed history queries and cascading deletion. The storage worker opens the journey before accepting points, commits each batch together with the checkpoint time and metrics, and commits the final status and totals before the engine publishes Saved. On restart or after a failed write, recover unfinished journeys from their last committed checkpoint. [Data model and consistency](../ARCHITECTURE.md#data-model-and-consistency)
 
 ## Alternatives and consequences
 
 `SQLiteOpenHelper` can provide the same consistency guarantees at the cost of more hand-written queries and migration code. Plain GPX/CSV files simplify manual inspection but make crash recovery and indexed aggregation harder. Preferences DataStore is suitable for units or theme after those features arrive.
 
-Validate Room 2.8.5 with a compatible KSP2 release, export schema history, test migrations and verify the actual writer thread. Database storage is excluded through backup rules. Test behavior on the target device. [Storage research](../RESEARCH.md#storage-export-and-privacy)
+Debug and Release build with Room 2.8.5 and KSP2 2.3.6. The Gradle plugin exports the versioned schema. Maintain migrations as schema versions change. Database storage is excluded through backup rules. Export through the document picker is a later milestone. [Room release notes](https://developer.android.com/jetpack/androidx/releases/room#2.8.5), [KSP2 release](https://github.com/google/ksp/releases/tag/2.3.6), [Schema version 1](../../app/schemas/com.android.motionatlas.data.MotionAtlasDatabase/1.json), [Storage research](../RESEARCH.md#storage-export-and-privacy)
+
+Debug replay uses a separate database for synthetic journeys. The replay screen reads up to 20 closed journeys and reconciles interrupted rows while holding the same session mutex used by replay. The mutex keeps history recovery outside the lifetime of the active writer. [Verification record](../evaluation/README.md#room-backed-replay)
+
+Live recording uses the same schema in a separate private database. The application reconciles unfinished live rows before the first history read or recording. Journeys shows up to 50 closed live summaries. [Live verification](../evaluation/README.md#live-recording-in-the-android-17-emulator)

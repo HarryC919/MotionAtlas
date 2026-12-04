@@ -6,10 +6,10 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 private const val NANOS_PER_SECOND = 1_000_000_000.0
-private const val FIX_GAP_NANOS = 5_000_000_000L
+internal const val FIX_GAP_NANOS = 5_000_000_000L
 private const val EARTH_RADIUS_METERS = 6_371_008.8
-private const val MAX_HORIZONTAL_ACCURACY_METERS = 25.0
-private const val MAX_SPEED_METERS_PER_SECOND = 400.0
+internal const val MAX_HORIZONTAL_ACCURACY_METERS = 25.0
+internal const val MAX_SPEED_METERS_PER_SECOND = 400.0
 private const val STATIONARY_SPEED_METERS_PER_SECOND = 0.5
 
 internal enum class TransportMode(val id: String) {
@@ -85,6 +85,7 @@ internal class JourneyAccumulator(
 
     fun record(sample: LocationSample): FixResult {
         val activeSince = activeSinceNanos ?: return FixResult.Rejected(FixRejection.NOT_RECORDING)
+        if (sample.followsProviderLoss) breakContinuity(SegmentBoundary.PROVIDER_LOST)
         val fixTime = sample.elapsedRealtimeNanos
         if (fixTime !in activeSince..elapsedRealtimeNanos()) {
             return FixResult.Rejected(FixRejection.OUTSIDE_RECORDING_WINDOW)

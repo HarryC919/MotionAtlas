@@ -1,6 +1,6 @@
 # Evaluation Protocol
 
-The [foundation record](FOUNDATION.md) covers toolchain and scaffold verification. The replay runs below cover measurement and worker execution. Field tests will measure live GNSS, background recording and device performance.
+The [foundation record](FOUNDATION.md) covers toolchain and scaffold verification. The runs below cover replay, worker execution and the foreground service with synthetic GPS input. Field tests will measure live GNSS, background recording and device performance on the target phone.
 
 ## Initial repository baseline
 
@@ -27,6 +27,68 @@ On December 3, 2026, the final Debug and unsigned Release builds succeeded. All 
 - **Failure handling.** The worker tests covered retired callbacks, blocked listener removal, failed opening, append and finalization, and a shutdown during finalization. The Stop test held the final commit and observed Stopping until storage acknowledged it.
 
 These results use the Debug in-memory store and the controllable JVM store. Durable Room transactions, real GNSS and physical-device background recording remain the next acceptance stage.
+
+## OnePlus physical replay
+
+On December 4, 2026, Debug revision `08bda8c` ran on the OnePlus PLC110 with Android 16 (API 36), build `PLC110_16.0.10.500(CN01)`. The owner completed the phone's installation confirmation before instrumentation. Both APKs remained installed after the run.
+
+`./gradlew --offline --console=plain -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true :app:connectedDebugAndroidTest` completed with five tests run, five passed and zero skipped in the phone's result XML. The suite covered app identity, tab selection, Settings navigation, Activity recreation and the Rail replay from the Debug UI. Rail finished with six points in two segments.
+
+The Rail replay ran in Android process 5545. The acquisition, processing and storage workers recorded OS TIDs 6554, 6556 and 6555 respectively through `Process.myTid()`. The build uses synthetic samples and the in-memory replay store for this scenario.
+
+## Room-backed replay
+
+On December 4, 2026, Room 2.8.5 and KSP2 2.3.6 generated the initial schema and built with the project's AGP and Kotlin configuration. The Debug APK and Android test APK built, the unsigned Release built, all 26 JVM tests passed, and Debug lint reported zero errors and 12 warnings. The synthetic replay fixture is packaged in Debug only. [Storage decision and schema](../adr/0004-storage.md)
+
+```sh
+./gradlew --offline --console=plain :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest :app:assembleRelease
+```
+
+The OnePlus PLC110 ran Android 16 (API 36), build `PLC110_16.0.10.500(CN01)`. Both APKs updated in place and matched the local Debug APK (`e3cdda004874`) and test APK (`53976cc1810c`) SHA-256 prefixes. The device XML reports 10 tests run, 10 passed and zero skipped. Both APKs remained installed after the run.
+
+```sh
+./gradlew --offline --console=plain -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true :app:connectedDebugAndroidTest
+```
+
+- **Durable Rail replay.** The fixture passed through the acquisition, processing and storage workers. Closing and reopening the SQLite file preserved the Saved row, six ordered points, two segments, the pause boundary, recorded and observed durations, measured distance and canonical point coordinates. Reopening the Debug replay screen displayed the saved Rail entry in Replay history.
+- **Final commit.** A test held the outer SQLite transaction open after staging the final status. The engine stayed Stopping with no committed result. Releasing the transaction allowed the engine to publish Saved and the database to return a Saved row.
+- **Rollback and recovery.** A forced checkpoint failure rolled back its point insert and retained the previous checkpoint. Recovery exposed the committed prefix as Interrupted, used its committed checkpoint time and rejected late writes. A mismatched final point count was rejected, and deleting a closed journey cascaded to its points.
+- **Android thread evidence.** In process 13602 the replay UI run recorded acquisition OS TID 14144, processing OS TID 14152 and storage OS TID 14151. The SQLite close-and-reopen test in the same process recorded `motionatlas-storage` at OS TID 14209. The workers captured their TIDs through `Process.myTid()`.
+
+This run used synthetic Rail input. Platform GNSS, location foreground service behavior and a screen-locked walk are the next acceptance checks.
+
+## Live recording in the Android 17 emulator
+
+On December 4, 2026, Debug, the Android test APK and unsigned Release built successfully. All 29 JVM tests and 12 Android tests passed. Lint reported zero errors and 12 warnings. The connected suite ran on a temporary Pixel 7-profile Android 17 (API 37) arm64 emulator. The JVM suite includes Stop on an already-queued startup and Stop before the processing worker publishes the journey ID. Both cases commit an empty journey while the recording listener stays detached.
+
+```sh
+./gradlew --offline --console=plain :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest :app:assembleRelease
+./gradlew --offline --console=plain -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true :app:connectedDebugAndroidTest
+```
+
+- **Permission and preview.** The Live screen disabled Start with location ungranted and with approximate-only access. Precise access enabled Start. Preview kept the journey count at zero and used only its visible-screen listener.
+- **Live Rail pipeline.** The emulator console supplied synthetic fixes through Android's GPS provider. The app started a location foreground service from Live, paused, resumed, went to Home and turned the screen off. The foreground service remained active. Stop saved 65 ordered points in two segments with a Pause boundary. Nine persisted fix timestamps fell within the measured screen-off interval. After a force-stop and relaunch, Journeys reopened the saved Rail summary.
+- **Notification controls.** Pause, Resume and Stop from the notification reached the service while the app was at Home. Stop committed the journey and removed the foreground service.
+- **Notification denial and interruption.** With notification permission revoked, a subsequent Metro journey recorded through the foreground service. Force-stop followed by app relaunch recovered four committed points as Interrupted and left recording idle.
+- **Android threads.** The service run in process 7244 recorded acquisition OS TID 7577, processing OS TID 7579 and storage OS TID 7578 through `Process.myTid()`. It processed 65 callbacks with zero acquisition or storage backpressure drops. The sample queue peak and storage queue peak were both one. The test used synthetic GPS input for the platform path.
+
+The physical walk and Rail field trial are evaluated independently of the simulator.
+
+## OnePlus live build
+
+On December 4, 2026, the OnePlus PLC110 ran Android 16 (API 36), build `PLC110_16.0.10.500(CN01)`. The Debug APK and Android test APK both updated in place. The installed APKs matched the local SHA-256 prefixes `c7a650af69af` and `6700372742f3` respectively. All 29 JVM tests and all 12 connected Android tests passed. Lint reported zero errors and 12 warnings.
+
+The connected suite exercised navigation, Rail subtype selection, simulated Rail replay, Room transactions and conversion of synthetic Android `Location` values. In process 11313 the Rail replay recorded acquisition OS TID 11774, processing OS TID 11776 and storage OS TID 11775. The separate SQLite reopen test recorded storage OS TID 11808.
+
+### Screen-locked Road walk
+
+Location services were off before setup. For the first attempt, the owner enabled location and granted precise access. Battery saver and airplane mode were off, and notification permission was disabled.
+
+The owner reported locking the screen during the first walk and stopping from Live. An on-device read-only aggregate query found the saved Road / Walk record with 48.323 seconds of recorded time, zero track points and zero segments. Live displayed **No usable location fixes**. Android's GPS event history contained a permitted registration and an active request during the recorded interval. It contained zero reported GPS receives or deliveries in that interval. The later preview still showed **Finding GPS signal**. This attempt verifies that the app saved the empty session.
+
+For the retry, the owner waited for usable fixes and observed the point count increase across screen lock. The saved Road / Walk record had 242.522 seconds of recorded time, 88 contiguous points, two segments and zero reported acquisition or storage backpressure drops. Android recorded a 61-second screen-off interval. Twenty-three persisted fix timestamps fell within a 60-second window wholly inside that interval, after excluding the first second to account for timestamp display resolution. A process restart followed by opening **Journeys → Road · Walk** displayed **Journey saved** and the same 88 points and two segments. [Android screen state events](https://developer.android.com/reference/android/app/usage/UsageEvents.Event#SCREEN_NON_INTERACTIVE)
+
+The screen-locked OnePlus walk passed. The December 12 Rail field trial is pending.
 
 ## Reproducible run
 

@@ -1,0 +1,121 @@
+package com.android.motionatlas.tracking
+
+import android.content.Context
+import android.location.LocationManager
+import android.os.Process
+import android.os.SystemClock
+import com.android.motionatlas.domain.LocationSample
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** Preview owns a listener only while visible. Recording waits for its removal. */
+internal class LiveLocation(private val context: Context, scope: CoroutineScope) {
+    private val listenerGate = Mutex()
+    private val preview = MutableStateFlow(PreviewState())
+    val fix = preview.map { it.fix }.distinctUntilChanged()
+
+    // Preview leases and recording ownership are changed on Main.
+    private var visiblePreview: PreviewRequest? = null
+    private var recording = false
+
+    init {
+        scope.launch {
+            preview.map { it.request }.distinctUntilChanged().collectLatest { request ->
+                if (request != null) collectPreview(request)
+            }
+        }
+    }
+
+    fun showPreview(provider: String): AutoCloseable {
+        val request = PreviewRequest(provider)
+        visiblePreview = request
+        updatePreview()
+        return AutoCloseable {
+            if (visiblePreview === request) {
+                visiblePreview = null
+                updatePreview()
+            }
+        }
+    }
+
+    fun setRecording(active: Boolean) {
+        recording = active
+        updatePreview()
+    }
+
+    private fun updatePreview() {
+        val requested = if (recording) null else visiblePreview
+        preview.update { current -> if (current.request === requested) current else PreviewState(requested) }
+    }
+
+    private suspend fun collectPreview(request: PreviewRequest) = listenerGate.withLock {
+        if (preview.value.request !== request) return@withLock
+        var acquisition: HandlerAcquisitionThread? = null
+        var registration: AutoCloseable? = null // Accessed only on the acquisition Looper.
+        try {
+            withContext(Dispatchers.Default) { acquisition = HandlerAcquisitionThread() }
+            val thread = checkNotNull(acquisition)
+            val failed = CompletableDeferred<Unit>()
+            thread.post {
+                try {
+                    registration = PlatformLocationSource(context, request.provider, thread.looper).subscribe { sample ->
+                        preview.update { current -> if (current.request === request) current.copy(fix = sample) else current }
+                    }
+                } catch (_: RuntimeException) {
+                    failed.complete(Unit)
+                }
+            }
+            failed.await()
+        } finally {
+            acquisition?.let { thread ->
+                val released = CompletableDeferred<Unit>()
+                thread.post {
+                    try {
+                        val active = registration
+                        if (active != null && runCatching { active.close() }.isFailure) {
+                            runCatching { active.close() }
+                        }
+                    } finally {
+                        thread.close()
+                        released.complete(Unit)
+                    }
+                }
+                withContext(NonCancellable) { released.await() }
+            }
+            preview.update { current -> if (current.request === request) current.copy(fix = null) else current }
+        }
+    }
+
+    suspend fun createEngine(store: JourneyStore): RecordingEngine = listenerGate.withLock {
+        var acquisition: HandlerAcquisitionThread? = null
+        try {
+            withContext(Dispatchers.Default) { acquisition = HandlerAcquisitionThread() }
+            val thread = checkNotNull(acquisition)
+            RecordingEngine(
+                PlatformLocationSource(context, LocationManager.GPS_PROVIDER, thread.looper),
+                store,
+                thread,
+                SystemClock::elapsedRealtimeNanos,
+                System::currentTimeMillis,
+                Process::myTid,
+            )
+        } catch (failure: Exception) {
+            acquisition?.close()
+            throw failure
+        }
+    }
+
+    private class PreviewRequest(val provider: String)
+    private data class PreviewState(val request: PreviewRequest? = null, val fix: LocationSample? = null)
+}

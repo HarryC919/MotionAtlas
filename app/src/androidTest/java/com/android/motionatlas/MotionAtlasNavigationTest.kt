@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -52,6 +53,16 @@ class MotionAtlasNavigationTest {
     }
 
     @Test
+    fun liveRetainsTheChosenRailSubtypeAcrossTabs() {
+        compose.onNodeWithText("Rail").performClick()
+        compose.onNodeWithText("High-speed rail").performClick()
+        compose.onNodeWithText("Metro").performClick()
+        compose.onNodeWithText("Journeys").performClick()
+        compose.onNodeWithText("Live").performClick()
+        compose.onNodeWithText("Metro").assertIsDisplayed()
+    }
+
+    @Test
     fun debugRailReplayCommitsThroughTheAndroidWorkers() {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Replay a journey").performClick()
@@ -70,6 +81,17 @@ class MotionAtlasNavigationTest {
                 .config[SemanticsProperties.Text].single().text
         }
         Log.i("MotionAtlasReplayTest", identities.joinToString(", "))
+        pressBack()
+        compose.waitUntil(12_000) {
+            compose.onAllNodesWithText("Replay a journey")
+                .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+        }
+        compose.onNodeWithText("Replay a journey").performClick()
+        compose.waitUntil(12_000) {
+            compose.onAllNodesWithText("Rail (6 points, 2 segments)")
+                .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+        }
+        compose.onAllNodesWithText("Rail (6 points, 2 segments)")[0].performScrollTo().assertIsDisplayed()
         pressBack()
     }
 }

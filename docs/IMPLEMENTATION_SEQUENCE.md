@@ -4,7 +4,9 @@ The foundation reuses the native Compose starter and adds navigation, fixtures a
 
 ## Course dates
 
-- **December 12, 2026.** Run the [Rail field trial](TEST_PLAN.md#rail-field-trial) on the OnePlus PLC110 in mainland China. Complete replay verification first, then verify a screen-locked walk on that phone before departure. Prepare a build that can select Rail, record with the screen locked, commit the journey and reopen it from history.
+- **Before December 12, 2026.** Complete all planned functionality, UI work and their verification. Prepare a build that can select Rail, record with the screen locked, save the journey and reopen it from history on the OnePlus PLC110.
+- **December 12, 2026.** Run the [Rail field trial](TEST_PLAN.md#rail-field-trial) on the OnePlus PLC110 in mainland China.
+- **After the Rail field trial.** Record the demo and finish the poster, Word manual and other submission files using the verified build and field results.
 - **December 17, 2026.** Submit the demo video, poster PDF, Word manual and source in one ZIP. Use the [portfolio plan and checklist](portfolio/README.md).
 
 ## 1. Foundation
@@ -22,6 +24,8 @@ The [threaded replay milestone](evaluation/README.md#threaded-replay) passed on 
 - Assert expected fixture totals, stale and invalid fixes, generation fencing, ordered Stop and queue saturation. Run replay with a deliberately slow store and record actual thread IDs and queue high-water marks.
 
 ## 3. Durable recording and live location
+
+The [Room-backed replay milestone](evaluation/README.md#room-backed-replay) and [screen-locked Road walk](evaluation/README.md#screen-locked-road-walk) passed on the OnePlus PLC110 on December 4, 2026. The live walk retained fixes while the screen was off and reopened from Journeys after a process restart.
 
 - Verify Room/KSP with a minimal database compile and Android test. Implement versioned schema, ordered batch transactions, finalization and interrupted-session recovery in `data/`. Verify rollback, reopen, cascade deletion and commit-before-Saved on the real SQLite path.
 - Integrate `LocationManager`, precise/coarse permission states and a user-started location foreground service with notification controls. Record a walk with the screen locked, return to the app, save and reopen the journey on the target phone.

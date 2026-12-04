@@ -3,6 +3,7 @@ package com.android.motionatlas.tracking
 import com.android.motionatlas.domain.FixResult
 import com.android.motionatlas.domain.JourneyAccumulator
 import com.android.motionatlas.domain.JourneyMetrics
+import com.android.motionatlas.domain.LocationSample
 import com.android.motionatlas.domain.SegmentBoundary
 import com.android.motionatlas.domain.TrackPoint
 import java.util.Collections
@@ -39,6 +40,7 @@ internal class RecordingEngine(
     private val inboxHighWater = AtomicInteger()
     private val submissions = Any()
     private var ordinaryPending = false
+    private var pendingStartId: UUID? = null
     private var terminalPending: UUID? = null
     private var commandState = RecordingSnapshot()
     private var closing = false
@@ -63,7 +65,11 @@ internal class RecordingEngine(
         Thread(::processLoop, PROCESSING_THREAD).start()
     }
 
-    fun start(spec: RecordingSpec): Submission = submit(Event.Start(spec)) {
+    fun start(
+        spec: RecordingSpec,
+        journeyId: UUID = UUID.randomUUID(),
+        stopOnOpen: RecordingResult? = null,
+    ): Submission = submit(Event.Start(spec, journeyId, stopOnOpen)) {
         it.sourceAvailable && (it.phase == RecordingPhase.IDLE || it.phase == RecordingPhase.SAVED ||
             it.phase == RecordingPhase.INTERRUPTED || it.phase == RecordingPhase.ERROR)
     }
@@ -94,6 +100,10 @@ internal class RecordingEngine(
             if (ordinaryPending) return@synchronized Submission.BUSY
             if (!allowed(commandState)) return@synchronized Submission.REJECTED
             ordinaryPending = true
+            if (event is Event.Start) {
+                pendingStartId = event.journeyId
+                if (event.stopOnOpen != null) terminalPending = event.journeyId
+            }
             enqueue(event)
             Submission.QUEUED
         }
@@ -101,11 +111,12 @@ internal class RecordingEngine(
     private fun terminal(journeyId: UUID, result: RecordingResult): Submission = synchronized(submissions) {
         if (closing) return@synchronized Submission.CLOSED
         val snapshot = commandState
-        if (snapshot.journey?.id != journeyId) return@synchronized Submission.REJECTED
-        if (snapshot.phase == RecordingPhase.STOPPING || terminalPending == journeyId) {
+        val opening = pendingStartId == journeyId
+        if (!opening && snapshot.journey?.id != journeyId) return@synchronized Submission.REJECTED
+        if (terminalPending == journeyId || (!opening && snapshot.phase == RecordingPhase.STOPPING)) {
             return@synchronized Submission.COALESCED
         }
-        if (!canStop(snapshot.phase)) return@synchronized Submission.REJECTED
+        if (!opening && !canStop(snapshot.phase)) return@synchronized Submission.REJECTED
         if (terminalPending != null) return@synchronized Submission.BUSY
         terminalPending = journeyId
         enqueue(Event.Terminal(journeyId, result))
@@ -166,10 +177,11 @@ internal class RecordingEngine(
         when (event) {
             is Event.Start -> {
                 if (session == null) {
-                    val header = RecordingHeader(UUID.randomUUID(), event.spec, utcMillis())
+                    val header = RecordingHeader(event.journeyId, event.spec, utcMillis())
                     val active = Session(header)
                     session = active
                     write(active, StoreOperation.Open(header))
+                    event.stopOnOpen?.let { beginStop(active, it) }
                 } else {
                     rejectedCommands++
                 }
@@ -222,6 +234,8 @@ internal class RecordingEngine(
         active.requestedRevision = revision
         active.generation = subscription?.generation
         active.lastOrdinal = 0
+        active.latestFix = null
+        active.latestPoint = null
         acquisition.request(AcquisitionRequest(revision, subscription))
     }
 
@@ -246,6 +260,10 @@ internal class RecordingEngine(
             return
         }
         val accumulator = checkNotNull(active.accumulator)
+        val latest = active.latestFix
+        if (latest == null || fix.sample.elapsedRealtimeNanos > latest.elapsedRealtimeNanos) {
+            active.latestFix = fix.sample
+        }
         if (fix.ordinal != active.lastOrdinal + 1L) {
             accumulator.breakContinuity(SegmentBoundary.SOURCE_DROP)
         }
@@ -259,6 +277,7 @@ internal class RecordingEngine(
         when (val result = accumulator.record(fix.sample)) {
             is FixResult.Rejected -> active.invalid++
             is FixResult.Accepted -> {
+                active.latestPoint = result.point
                 if (active.points.isEmpty()) active.firstPointQueuedAt = System.nanoTime()
                 active.points.add(result.point)
                 active.heldBatchHighWater = maxOf(active.heldBatchHighWater, active.points.size)
@@ -352,9 +371,11 @@ internal class RecordingEngine(
         if (active.points.isEmpty()) return
         if (System.nanoTime() - active.firstPointQueuedAt >= BATCH_WAIT_NANOS) active.flushRequested = true
         if (!active.flushRequested || active.outstanding == MAX_STORAGE_OPERATIONS) return
+        val finalMetrics = active.finalMetrics
         val batch = RecordingBatch(
             points = Collections.unmodifiableList(ArrayList(active.points)),
-            checkpoint = active.finalMetrics ?: checkNotNull(active.accumulator).snapshot(),
+            checkpoint = finalMetrics ?: checkNotNull(active.accumulator).snapshot(),
+            checkpointAtUtcMillis = if (finalMetrics == null) utcMillis() else active.endedAtUtcMillis,
         )
         write(active, StoreOperation.Append(active.header.id, batch))
         active.points.clear()
@@ -380,6 +401,10 @@ internal class RecordingEngine(
         synchronized(submissions) {
             commandState = snapshot
             if (event is Event.Command) ordinaryPending = false
+            if (event is Event.Start) {
+                pendingStartId = null
+                if (event.stopOnOpen != null) terminalPending = null
+            }
             if (event is Event.Terminal) terminalPending = null
         }
         mutableState.value = snapshot
@@ -392,6 +417,8 @@ internal class RecordingEngine(
         acquisitionReady = active.generation != null && sourceState?.attachedGeneration == active.generation,
         sourceAvailable = sourceState?.cleanupBlocked != true,
         metrics = active.finalMetrics ?: active.accumulator?.snapshot(),
+        latestFix = active.latestFix,
+        latestPoint = active.latestPoint,
         failure = active.failure,
         diagnostics = RecordingDiagnostics(
             acquisitionThread = sourceState?.thread,
@@ -424,6 +451,8 @@ internal class RecordingEngine(
         var generation: Long? = null
         var requestedRevision = 0L
         var lastOrdinal = 0L
+        var latestFix: LocationSample? = null
+        var latestPoint: TrackPoint? = null
         var firstPointQueuedAt = 0L
         var flushRequested = false
         var outstanding = 0
@@ -446,7 +475,7 @@ internal class RecordingEngine(
 
     private sealed interface Event {
         sealed interface Command : Event
-        data class Start(val spec: RecordingSpec) : Command
+        data class Start(val spec: RecordingSpec, val journeyId: UUID, val stopOnOpen: RecordingResult?) : Command
         data class Pause(val journeyId: UUID) : Command
         data class Resume(val journeyId: UUID) : Command
         data class Terminal(val journeyId: UUID, val result: RecordingResult) : Event

@@ -13,3 +13,5 @@ The initial comparison also considered AMap's Lightweight Android Map SDK, MapLi
 ## Integration and validation
 
 Integrate the SDK after replay validation, durable recording and the physical-device walk. Qualify the SDK version, minimum API and ABIs during integration. Bind the key to the app's package and signing certificate and keep it in ignored local configuration. On the [primary phone](0001-sdk-and-build.md#primary-course-device), verify map launch, APK footprint and polyline updates. Check alignment against a known route in mainland China. Check attribution, data traffic, pricing, screenshot and cache terms, and the route-only behavior without tiles.
+
+The local archive `tmp/AMap_Android_SDK_All.zip` contains a combined JAR with the full 3D Map SDK 11.3.300 (build `11.3.300.173`), Search 9.8.1 and Location 11.3.300. It supplies native libraries for `arm64-v8a` and `armeabi-v7a`, plus separate map and search demo and documentation archives. The ZIP checks passed. Use the bundle as an integration candidate and verify map startup and key authentication on the OnePlus.

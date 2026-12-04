@@ -1,19 +1,19 @@
 <resources>
     <string name="replay_open">Replay a journey</string>
     <string name="replay_title">Journey replay</string>
-    <string name="replay_intro">Run a simulated route. Replay results are held in memory for this session.</string>
+    <string name="replay_intro">Run a simulated route and save it to the replay history on this device.</string>
     <string name="replay_loading">Loading replay fixtures…</string>
     <string name="replay_load_error">The replay fixtures could not be loaded.</string>
-    <string name="replay_road">Road</string>
-    <string name="replay_rail">Rail</string>
-    <string name="replay_air">Air</string>
-    <string name="replay_water">Water</string>
     <string name="replay_starting">Starting simulation…</string>
     <string name="replay_running">Replaying route…</string>
     <string name="replay_paused">Simulation paused</string>
     <string name="replay_finishing">Finishing simulation…</string>
     <string name="replay_complete">Simulation complete</string>
     <string name="replay_failed">Simulation ended early. Select a route to try again.</string>
+    <string name="replay_history">Replay history</string>
+    <string name="replay_history_item">%1$s (%2$s)</string>
+    <string name="replay_history_error">Replay history could not be opened.</string>
+    <string name="replay_interrupted">Interrupted simulation</string>
     <string name="replay_counts">%1$s, %2$s</string>
     <plurals name="replay_points">
         <item quantity="one">%1$d point</item>
