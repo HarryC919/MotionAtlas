@@ -1,0 +1,29 @@
+<resources>
+    <string name="atlas_all_modes">All modes</string>
+    <string name="atlas_all_dates">All dates</string>
+    <string name="atlas_past_week">Past 7 days</string>
+    <string name="atlas_past_month">Past 30 days</string>
+    <string name="atlas_loading_routes">Loading saved routes…</string>
+    <string name="atlas_empty">No recorded routes match these filters.</string>
+    <plurals name="atlas_route_limit">
+        <item quantity="one">Showing the most recent route.</item>
+        <item quantity="other">Showing the %1$d most recent routes.</item>
+    </plurals>
+    <string name="journey_unavailable">This journey is no longer available.</string>
+    <string name="map_no_configuration">Route only · AMap setup required</string>
+    <string name="map_route_only">Route only</string>
+    <string name="map_offline">Route only · Offline</string>
+    <string name="map_unavailable">Route only · AMap unavailable</string>
+    <string name="map_loading">Loading AMap 3D…</string>
+    <string name="map_amap_ready">AMap 3D</string>
+    <string name="map_enable">Use AMap</string>
+    <string name="map_disable">Turn off AMap</string>
+    <string name="map_retry">Retry</string>
+    <string name="map_privacy_title">Use the AMap basemap?</string>
+    <string name="map_privacy_summary">The AMap 3D Map SDK from Beijing Autonavi Tuqiang Technology Co., Ltd. loads tiles for the area you view, which can reveal a route’s general location. It may also process network, device, app and location information. MotionAtlas draws saved routes locally. You can turn off AMap here at any time.</string>
+    <string name="map_privacy_link">AMap privacy policy</string>
+    <string name="map_privacy_accept">Agree and enable</string>
+    <string name="map_privacy_decline">Not now</string>
+    <string name="map_trace_description">Recorded track preview without a basemap</string>
+    <string name="map_trace_simplified">Long tracks are simplified for display.</string>
+</resources>

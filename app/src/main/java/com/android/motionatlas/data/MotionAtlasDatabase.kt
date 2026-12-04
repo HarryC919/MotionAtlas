@@ -72,6 +72,12 @@ internal data class TrackPointEntity(
     val speedAccuracyMetersPerSecond: Double?,
 )
 
+internal data class TrackCoordinate(
+    val segmentOrdinal: Int,
+    val latitudeDegrees: Double,
+    val longitudeDegrees: Double,
+)
+
 @Dao
 internal interface JourneyDao {
     @Insert
@@ -98,11 +104,48 @@ internal interface JourneyDao {
 
     @Query(
         """
+        SELECT * FROM journeys
+        WHERE source = 'LIVE' AND status <> 'OPEN' AND acceptedPoints > 0
+            AND startedAtUtcMillis BETWEEN :sinceUtcMillis AND :untilUtcMillis
+            AND (:modeId IS NULL OR modeId = :modeId)
+        ORDER BY startedAtUtcMillis DESC, rowid DESC
+        LIMIT :limit
+        """,
+    )
+    fun recentMapped(modeId: String?, sinceUtcMillis: Long, untilUtcMillis: Long, limit: Int): List<JourneyEntity>
+
+    @Query(
+        """
         SELECT * FROM track_points WHERE journeyId = :id AND sequence > :afterSequence
         ORDER BY sequence LIMIT :limit
         """,
     )
     fun points(id: String, afterSequence: Long, limit: Int): List<TrackPointEntity>
+
+    @Query(
+        """
+        WITH samples AS (
+            SELECT p.sequence, p.segmentOrdinal, p.latitudeDegrees, p.longitudeDegrees
+            FROM track_points AS p
+            WHERE p.journeyId = :id AND p.sequence < :lastSequence AND (
+                p.sequence = 1 OR p.sequence % :step = 0 OR p.boundary IS NOT NULL OR EXISTS (
+                    SELECT 1 FROM track_points AS p_next
+                    WHERE p_next.journeyId = p.journeyId AND p_next.sequence = p.sequence + 1
+                        AND p_next.boundary IS NOT NULL
+                )
+            )
+            ORDER BY p.sequence
+            LIMIT :prefixLimit
+        ), route AS (
+            SELECT sequence, segmentOrdinal, latitudeDegrees, longitudeDegrees FROM samples
+            UNION ALL
+            SELECT sequence, segmentOrdinal, latitudeDegrees, longitudeDegrees FROM track_points
+            WHERE journeyId = :id AND sequence = :lastSequence
+        )
+        SELECT segmentOrdinal, latitudeDegrees, longitudeDegrees FROM route ORDER BY sequence
+        """,
+    )
+    fun routeCoordinates(id: String, lastSequence: Long, step: Long, prefixLimit: Int): List<TrackCoordinate>
 
     @Query("UPDATE journeys SET status = 'INTERRUPTED', endedAtUtcMillis = checkpointAtUtcMillis WHERE status = 'OPEN'")
     fun recoverInterrupted(): Int

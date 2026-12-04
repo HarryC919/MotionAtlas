@@ -33,7 +33,7 @@ The [Room-backed replay milestone](evaluation/README.md#room-backed-replay) and 
 
 ## 4. Atlas and statistics
 
-- After the physical-device walk, qualify the [full AMap 3D Map SDK](adr/0005-map-provider.md) on the intended device and network in mainland China. Implement the map adapter with segmented paths, route filtering, bounded rendering and a route-only fallback.
+- The [full AMap 3D Map SDK](adr/0005-map-provider.md) is integrated. Atlas and journey details display segmented paths, with bounded reads, filters and a route-only fallback. The [map verification record](evaluation/README.md#atlas-and-amap) covers OnePlus tile loading and emulator network-loss behavior.
 - Implement date-range and mode aggregates over saved live records. Verify alignment on a local route, antimeridian rendering, network loss and simulation exclusion.
 
 ## 5. Evaluation and submission

@@ -53,6 +53,21 @@ class MotionAtlasNavigationTest {
     }
 
     @Test
+    fun atlasFiltersSurviveActivityRecreation() {
+        compose.onNodeWithText("Atlas").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("All modes").performClick()
+        compose.onNodeWithText("Rail").performClick()
+        compose.onNodeWithText("All dates").performClick()
+        compose.onNodeWithText("Past 7 days").performClick()
+
+        compose.activityRule.scenario.recreate()
+
+        compose.onNodeWithText("Atlas").assertIsSelected()
+        compose.onNodeWithText("Rail").assertIsDisplayed()
+        compose.onNodeWithText("Past 7 days").assertIsDisplayed()
+    }
+
+    @Test
     fun liveRetainsTheChosenRailSubtypeAcrossTabs() {
         compose.onNodeWithText("Rail").performClick()
         compose.onNodeWithText("High-speed rail").performClick()

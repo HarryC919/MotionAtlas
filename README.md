@@ -35,7 +35,17 @@ In the Debug build, open **Settings → Replay a journey** and select a mode. Th
 
 ## Location, maps and credentials
 
-Live recording and deterministic replay use distinct acquisition, processing and storage workers and ordered Room transactions on a dedicated writer. The OnePlus PLC110 passed a screen-locked GPS walk and journey readback. Atlas will use the full AMap 3D Map SDK for the demonstration in mainland China. Keep the map key in ignored local configuration. [Architecture](docs/ARCHITECTURE.md), [Walk verification](docs/evaluation/README.md#screen-locked-road-walk), [Map provider ADR](docs/adr/0005-map-provider.md)
+Live recording and deterministic replay use distinct acquisition, processing and storage workers and ordered Room transactions on a dedicated writer. The OnePlus PLC110 passed a screen-locked GPS walk and journey readback. [Architecture](docs/ARCHITECTURE.md), [Walk verification](docs/evaluation/README.md#screen-locked-road-walk)
+
+Atlas shows recent recorded routes by mode and date. Tap a route on the map or in its list to open the journey details. Interrupted routes retain their label. The map draws a simplified display trace for longer journeys. Recorded points and measurements remain in private storage. [Map provider ADR](docs/adr/0005-map-provider.md)
+
+### Enable the AMap basemap
+
+1. Download the official all-in-one Android SDK containing full 3D Map 11.3.300 and place it at `tmp/AMap_Android_SDK_All.zip`. To use a copy elsewhere, pass `-PamapSdkZip=/absolute/path/to/AMap_Android_SDK_All.zip` to Gradle. [AMap SDK downloads](https://lbs.amap.com/api/android-sdk/download)
+2. Add `AMAP_API_KEY=<your Android SDK key>` to the repository-root `.env`. Bind the key to `com.android.motionatlas` and the SHA-1 of the APK's signing certificate. Run `./gradlew :app:signingReport` to find the debug SHA-1. [AMap key binding](https://lbs.amap.com/faq/android/map-sdk/create-project/43260)
+3. Rebuild on an ARM Android device, open **Atlas**, choose **Use AMap** and review the privacy disclosure. **Turn off AMap** returns to the route-only view. A route-only view is also available while the basemap loads or is unavailable.
+
+The project builds with route-only display when the SDK ZIP or key is absent. Build without the SDK archive for x86 and x86_64 emulators. Both the local ZIP and `.env` are ignored by Git. An APK built with the key contains it in its packaged manifest.
 
 ## Development references
 

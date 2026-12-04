@@ -90,6 +90,14 @@ For the retry, the owner waited for usable fixes and observed the point count in
 
 The screen-locked OnePlus walk passed. The December 12 Rail field trial is pending.
 
+## Atlas and AMap
+
+On December 4, 2026, the full AMap 3D Map 11.3.300 build passed 32 JVM tests and 15 Android tests on the OnePlus PLC110 (API 36). Debug, its Android test APK and unsigned Release built successfully. Lint reported zero errors and 13 warnings. The Android suite verified map filter restoration after Activity recreation, live-route selection by date and mode, exclusion of simulations and open sessions, and bounded point sampling with gap edges and the final fix. The JVM suite also verified display splits in both directions across the antimeridian.
+
+- **OnePlus.** Both packages updated in place. The owner enabled AMap and observed the online basemap. Atlas drew the saved Road walk and opened it with its route in Journey detail. Returning to Atlas and reopening it from Live both succeeded with a warm map cache. A cached view previously waited for a fresh tile event and timed out. The fixed build recorded the SDK's completed-frame callback during each transition. View creation, resume and destruction were observed on the activity main thread. No exact route coordinates or route screenshots were retained.
+- **Android 17 arm64 emulator.** With synthetic Road and Rail recordings, Atlas showed both route colors, segment gaps and AMap attribution. The final build also displayed a synthetic Air track in a mainland-China viewport. Disabling network access changed that view to the route-only preview and preserved the track. Restoring network access reloaded AMap. The overseas synthetic viewport did not show detailed streets. Local street alignment against a known mainland-China reference route is still pending.
+- **Source-only build.** A copy of the source without the local SDK archive or key built, passed the JVM suite and completed lint with the route-only renderer.
+
 ## Reproducible run
 
 1. Record device model/API, build ID and type, fixture version, input rate, thresholds, batch settings, network and battery mode. Keep these consistent across compared runs.

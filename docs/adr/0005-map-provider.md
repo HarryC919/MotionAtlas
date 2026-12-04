@@ -1,6 +1,6 @@
 # ADR 0005 · Basemap and Coordinate Boundary
 
-**Status** Selected on 2026-12-03. SDK integration and device validation are pending.
+**Status** Selected on 2026-12-03 and integrated on 2026-12-04. See the [map verification record](../evaluation/README.md#atlas-and-amap).
 
 ## Decision
 
@@ -12,6 +12,10 @@ The initial comparison also considered AMap's Lightweight Android Map SDK, MapLi
 
 ## Integration and validation
 
-Integrate the SDK after replay validation, durable recording and the physical-device walk. Qualify the SDK version, minimum API and ABIs during integration. Bind the key to the app's package and signing certificate and keep it in ignored local configuration. On the [primary phone](0001-sdk-and-build.md#primary-course-device), verify map launch, APK footprint and polyline updates. Check alignment against a known route in mainland China. Check attribution, data traffic, pricing, screenshot and cache terms, and the route-only behavior without tiles.
+The official all-in-one archive contains a combined JAR with full 3D Map 11.3.300 (build `11.3.300.173`), Search 9.8.1 and Location 11.3.300. The map view uses the 3D Map API. Acquisition stays with Android `LocationManager`. Gradle extracts the pinned JAR and native libraries for `arm64-v8a` and `armeabi-v7a` from the local ZIP. The SDK archive and signing-bound key in `.env` stay out of version control. Without the SDK, Gradle compiles the route-only renderer. [Local setup](../../README.md#enable-the-amap-basemap)
 
-The local archive `tmp/AMap_Android_SDK_All.zip` contains a combined JAR with the full 3D Map SDK 11.3.300 (build `11.3.300.173`), Search 9.8.1 and Location 11.3.300. It supplies native libraries for `arm64-v8a` and `armeabi-v7a`, plus separate map and search demo and documentation archives. The ZIP checks passed. Use the bundle as an integration candidate and verify map startup and key authentication on the OnePlus.
+The map is opt-in. AMap receives map tile requests for the viewed area, which can reveal a route's general location. MotionAtlas passes route overlays to the SDK renderer and disables the SDK's optional collection setting. It does not call the SDK's Location, Search or trace services. Compose mounts the texture map only in a map view after consent. The renderer forwards its host resume, pause and release events and keeps vendor attribution visible. Route geometry and canonical metrics remain available without the basemap. [AMap privacy policy](https://lbs.amap.com/pages/privacy/)
+
+Cached map views may render without a new tile request. Use either a successful tile callback or the SDK's completed-frame status after map initialization. The application uses the returned status and discards the bitmap without storing it. A validated network loss, load timeout or sustained tile errors returns the view to the local route preview. [AMap render status API](https://a.amap.com/lbs/static/unzip/Android_Map_Doc/3D/com/amap/api/maps/AMap.OnMapScreenShotListener.html)
+
+Atlas filters recorded live routes before taking the eight most recent results. It draws at most 256 sampled locations per route. Journey detail reads at most 1,024. Sampling uses ordered sequences and includes the first and last fix and the edges of represented segments. The renderer never connects across segment IDs and uses a wrapped viewport for routes crossing the antimeridian. AMap's regional GPS conversion operates only on display geometry. On the [primary phone](0001-sdk-and-build.md#primary-course-device), verify tile loading and alignment on a known route in mainland China.

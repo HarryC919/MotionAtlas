@@ -1,0 +1,227 @@
+package com.android.motionatlas.map
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.util.Log
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.android.motionatlas.BuildConfig
+import com.android.motionatlas.R
+import com.android.motionatlas.data.TrackCoordinate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withContext
+
+internal data class MapRoute(val id: String, val color: Color, val points: List<TrackCoordinate>)
+internal data class MapConsent(val enabled: Boolean, val setEnabled: (Boolean) -> Unit)
+internal enum class BasemapStatus { LOADING, READY, UNAVAILABLE }
+
+internal fun mapTrace(event: String) {
+    if (BuildConfig.DEBUG) Log.d("MotionAtlasMap", event)
+}
+
+@Composable
+internal fun RouteMap(
+    routes: List<MapRoute>,
+    consent: MapConsent,
+    modifier: Modifier = Modifier,
+    onRouteClick: ((String) -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val configured = BuildConfig.AMAP_CONFIGURED
+    val online = if (configured && consent.enabled) networkAvailable(context) else false
+    var showConsent by rememberSaveable { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var status by remember(online, attempt) { mutableStateOf(BasemapStatus.LOADING) }
+
+    LaunchedEffect(lifecycle, online, attempt, status) {
+        if (online && status == BasemapStatus.LOADING) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                delay(15_000)
+                mapTrace("Basemap load timed out")
+                status = BasemapStatus.UNAVAILABLE
+            }
+        }
+    }
+
+    Column(modifier) {
+        Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.large)) {
+            if (online && status != BasemapStatus.UNAVAILABLE) {
+                key(attempt) {
+                    AmapBasemap(
+                        routes, onRouteClick,
+                        onStatus = { if (status != BasemapStatus.UNAVAILABLE) status = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            if (!online || status != BasemapStatus.READY) {
+                RouteOnlyPreview(routes, Modifier.fillMaxSize())
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val label = when {
+                !configured -> R.string.map_no_configuration
+                !consent.enabled -> R.string.map_route_only
+                !online -> R.string.map_offline
+                status == BasemapStatus.READY -> R.string.map_amap_ready
+                status == BasemapStatus.UNAVAILABLE -> R.string.map_unavailable
+                else -> R.string.map_loading
+            }
+            Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            if (configured && !consent.enabled) {
+                TextButton(onClick = { showConsent = true }) { Text(stringResource(R.string.map_enable)) }
+            }
+            if (configured && consent.enabled) {
+                if (online && status == BasemapStatus.UNAVAILABLE) {
+                    TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.map_retry)) }
+                }
+                TextButton(onClick = {
+                    consent.setEnabled(false)
+                    revokeAmapConsent(context)
+                }) { Text(stringResource(R.string.map_disable)) }
+            }
+        }
+    }
+    if (showConsent && configured) {
+        val uriHandler = LocalUriHandler.current
+        AlertDialog(
+            onDismissRequest = { showConsent = false },
+            title = { Text(stringResource(R.string.map_privacy_title)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.map_privacy_summary))
+                    TextButton(onClick = { uriHandler.openUri("https://lbs.amap.com/pages/privacy/") }) {
+                        Text(stringResource(R.string.map_privacy_link))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showConsent = false
+                    consent.setEnabled(true)
+                }) { Text(stringResource(R.string.map_privacy_accept)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConsent = false }) { Text(stringResource(R.string.map_privacy_decline)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun networkAvailable(context: Context): Boolean {
+    val manager = remember(context) { context.getSystemService(ConnectivityManager::class.java) } ?: return false
+    fun NetworkCapabilities.isOnline(): Boolean =
+        hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    fun hasNetwork(): Boolean = manager.activeNetwork?.let(manager::getNetworkCapabilities)?.isOnline() == true
+
+    val online by produceState(hasNetwork(), manager) {
+        callbackFlow {
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onLost(network: Network) { trySend(false) }
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    trySend(capabilities.isOnline())
+                }
+            }
+            manager.registerDefaultNetworkCallback(callback)
+            trySend(hasNetwork())
+            awaitClose { manager.unregisterNetworkCallback(callback) }
+        }.conflate().collect { value = it }
+    }
+    return online
+}
+
+private data class RoutePreview(
+    val paths: List<Pair<Color, List<RouteCoordinate>>>,
+    val projection: RouteProjection?,
+)
+
+@Composable
+private fun RouteOnlyPreview(routes: List<MapRoute>, modifier: Modifier) {
+    val preview by produceState<RoutePreview?>(null, routes) {
+        value = withContext(Dispatchers.Default) {
+            val paths = routes.flatMap { route -> routePaths(route.points).map { route.color to it } }
+            RoutePreview(paths, RouteProjection.fit(paths.map { it.second }))
+        }
+    }
+    val description = stringResource(R.string.map_trace_description)
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val background = MaterialTheme.colorScheme.surfaceContainer
+    Canvas(modifier.background(background).semantics { contentDescription = description }) {
+        val grid = 32.dp.toPx()
+        for (column in 1..(size.width / grid).toInt()) {
+            val x = column * grid
+            drawLine(gridColor, Offset(x, 0f), Offset(x, size.height))
+        }
+        for (row in 1..(size.height / grid).toInt()) {
+            val y = row * grid
+            drawLine(gridColor, Offset(0f, y), Offset(size.width, y))
+        }
+        val geometry = preview ?: return@Canvas
+        val projection = geometry.projection ?: return@Canvas
+        val inset = 20.dp.toPx()
+        val scale = minOf(
+            (size.width - 2 * inset).coerceAtLeast(0f) / projection.width.coerceAtLeast(0.000001),
+            (size.height - 2 * inset).coerceAtLeast(0f) / projection.height.coerceAtLeast(0.000001),
+        )
+        val left = (size.width - projection.width * scale) / 2
+        val top = (size.height - projection.height * scale) / 2
+        val stroke = 3.dp.toPx()
+        for ((color, path) in geometry.paths) {
+            val offsets = path.map { Offset((left + projection.x(it) * scale).toFloat(), (top + projection.y(it) * scale).toFloat()) }
+            if (offsets.all { it == offsets.first() }) {
+                drawCircle(color, radius = stroke * 1.4f, center = offsets.first())
+            } else {
+                for (index in 1 until offsets.size) {
+                    drawLine(color, offsets[index - 1], offsets[index], strokeWidth = stroke, cap = StrokeCap.Round)
+                }
+            }
+        }
+    }
+}

@@ -1,5 +1,6 @@
 package com.android.motionatlas.ui
 
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
@@ -27,7 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import com.android.motionatlas.R
+import com.android.motionatlas.map.MapConsent
 import com.android.motionatlas.tracking.LiveRecording
 
 private enum class HomeTab(@get:StringRes val label: Int) {
@@ -42,6 +45,13 @@ private enum class HomeTab(@get:StringRes val label: Int) {
 internal fun MotionAtlasApp(activity: ComponentActivity, liveRequest: Int) {
     var selectedTab by rememberSaveable { mutableStateOf(HomeTab.LIVE) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var selectedJourneyId by rememberSaveable { mutableStateOf<String?>(null) }
+    val mapPreferences = remember(activity) { activity.getSharedPreferences("map", Context.MODE_PRIVATE) }
+    var mapEnabled by remember(mapPreferences) { mutableStateOf(mapPreferences.getBoolean("amap_consent", false)) }
+    val mapConsent = MapConsent(mapEnabled) { enabled ->
+        mapEnabled = enabled
+        mapPreferences.edit { putBoolean("amap_consent", enabled) }
+    }
     val live = remember(activity) { LiveRecording.get(activity) }
     val tabState = rememberSaveableStateHolder()
 
@@ -99,8 +109,15 @@ internal fun MotionAtlasApp(activity: ComponentActivity, liveRequest: Int) {
             when {
                 settingsOpen -> SettingsContent()
                 selectedTab == HomeTab.LIVE -> tabState.SaveableStateProvider(HomeTab.LIVE.name) { LiveScreen(activity, live) }
-                selectedTab == HomeTab.JOURNEYS -> tabState.SaveableStateProvider(HomeTab.JOURNEYS.name) { JourneysScreen(activity, live) }
-                selectedTab == HomeTab.ATLAS -> Placeholder(R.string.atlas_placeholder)
+                selectedTab == HomeTab.JOURNEYS -> tabState.SaveableStateProvider(HomeTab.JOURNEYS.name) {
+                    JourneysScreen(activity, live, selectedJourneyId, onSelect = { selectedJourneyId = it }, mapConsent = mapConsent)
+                }
+                selectedTab == HomeTab.ATLAS -> tabState.SaveableStateProvider(HomeTab.ATLAS.name) {
+                    AtlasScreen(live, mapConsent, onOpenJourney = {
+                        selectedJourneyId = it
+                        selectedTab = HomeTab.JOURNEYS
+                    })
+                }
                 else -> Placeholder(R.string.statistics_placeholder)
             }
         }

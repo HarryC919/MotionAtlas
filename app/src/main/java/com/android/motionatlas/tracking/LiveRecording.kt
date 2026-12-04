@@ -8,9 +8,17 @@ import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import com.android.motionatlas.MotionAtlasApplication
+import com.android.motionatlas.data.ATLAS_POINT_LIMIT
+import com.android.motionatlas.data.ATLAS_ROUTE_LIMIT
+import com.android.motionatlas.data.AtlasRoutes
+import com.android.motionatlas.data.DETAIL_POINT_LIMIT
 import com.android.motionatlas.data.JourneyEntity
+import com.android.motionatlas.data.JourneyRoute
+import com.android.motionatlas.data.JourneyStatus
 import com.android.motionatlas.data.MotionAtlasDatabase
 import com.android.motionatlas.data.RoomJourneyStore
+import com.android.motionatlas.data.route
+import com.android.motionatlas.domain.TransportMode
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -175,6 +183,20 @@ internal class LiveRecording(private val context: MotionAtlasApplication) {
     suspend fun recentJourneys(): List<JourneyEntity> = withContext(Dispatchers.IO) {
         prepareDatabase()
         database.journeys().recentClosed(JourneySource.LIVE, limit = 50)
+    }
+
+    suspend fun recentRoutes(mode: TransportMode?, sinceUtcMillis: Long, untilUtcMillis: Long): AtlasRoutes = withContext(Dispatchers.IO) {
+        prepareDatabase()
+        val dao = database.journeys()
+        val journeys = dao.recentMapped(mode?.id, sinceUtcMillis, untilUtcMillis, ATLAS_ROUTE_LIMIT + 1)
+        AtlasRoutes(journeys.take(ATLAS_ROUTE_LIMIT).map { dao.route(it, ATLAS_POINT_LIMIT) }, journeys.size > ATLAS_ROUTE_LIMIT)
+    }
+
+    suspend fun journeyRoute(id: String): JourneyRoute? = withContext(Dispatchers.IO) {
+        prepareDatabase()
+        val dao = database.journeys()
+        val journey = dao.find(id)?.takeIf { it.source == JourneySource.LIVE && it.status != JourneyStatus.OPEN }
+        journey?.let { dao.route(it, DETAIL_POINT_LIMIT) }
     }
 
     private suspend fun prepareDatabase() = withContext(Dispatchers.IO) {
