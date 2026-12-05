@@ -3,21 +3,27 @@ package com.android.motionatlas.tracking
 import android.content.Context
 import android.content.Intent
 import android.location.LocationManager
+import android.os.Process
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import com.android.motionatlas.BuildConfig
 import com.android.motionatlas.MotionAtlasApplication
 import com.android.motionatlas.data.ATLAS_POINT_LIMIT
 import com.android.motionatlas.data.ATLAS_ROUTE_LIMIT
 import com.android.motionatlas.data.AtlasRoutes
 import com.android.motionatlas.data.DETAIL_POINT_LIMIT
+import com.android.motionatlas.data.JourneyDao
 import com.android.motionatlas.data.JourneyEntity
+import com.android.motionatlas.data.JourneyModeTotals
 import com.android.motionatlas.data.JourneyRoute
 import com.android.motionatlas.data.JourneyStatus
 import com.android.motionatlas.data.MotionAtlasDatabase
 import com.android.motionatlas.data.RoomJourneyStore
 import com.android.motionatlas.data.route
+import com.android.motionatlas.domain.FIX_GAP_NANOS
 import com.android.motionatlas.domain.TransportMode
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -28,6 +34,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,6 +58,9 @@ internal class LiveRecording(private val context: MotionAtlasApplication) {
     private val database by lazy { MotionAtlasDatabase.open(context, "motionatlas-live.db") }
     private val recoveryGate = Mutex()
     private var recovered = false // Protected by recoveryGate.
+    private val historyAccess = Mutex()
+    private val historyRevision = MutableStateFlow(0L)
+    val historyChanges = historyRevision.asStateFlow()
     private val mutableState = MutableStateFlow(LiveRecordingState())
     val state = mutableState.asStateFlow()
     val previewFix = location.fix
@@ -177,26 +187,50 @@ internal class LiveRecording(private val context: MotionAtlasApplication) {
             engine = null
             mutableState.value = LiveRecordingState(snapshot = completed.copy(phase = phase))
             location.setRecording(false)
+            historyRevision.update { it + 1 }
         }
     }
 
-    suspend fun recentJourneys(): List<JourneyEntity> = withContext(Dispatchers.IO) {
-        prepareDatabase()
-        database.journeys().recentClosed(JourneySource.LIVE, limit = 50)
+    suspend fun recentJourneys(): List<JourneyEntity> = accessHistory("journey list") {
+        it.recentClosed(JourneySource.LIVE, limit = 50)
     }
 
-    suspend fun recentRoutes(mode: TransportMode?, sinceUtcMillis: Long, untilUtcMillis: Long): AtlasRoutes = withContext(Dispatchers.IO) {
-        prepareDatabase()
-        val dao = database.journeys()
+    suspend fun recentRoutes(mode: TransportMode?, sinceUtcMillis: Long, untilUtcMillis: Long): AtlasRoutes = accessHistory("Atlas routes") { dao ->
         val journeys = dao.recentMapped(mode?.id, sinceUtcMillis, untilUtcMillis, ATLAS_ROUTE_LIMIT + 1)
         AtlasRoutes(journeys.take(ATLAS_ROUTE_LIMIT).map { dao.route(it, ATLAS_POINT_LIMIT) }, journeys.size > ATLAS_ROUTE_LIMIT)
     }
 
-    suspend fun journeyRoute(id: String): JourneyRoute? = withContext(Dispatchers.IO) {
-        prepareDatabase()
-        val dao = database.journeys()
+    suspend fun journeyRoute(id: String): JourneyRoute? = accessHistory("journey detail") { dao ->
         val journey = dao.find(id)?.takeIf { it.source == JourneySource.LIVE && it.status != JourneyStatus.OPEN }
         journey?.let { dao.route(it, DETAIL_POINT_LIMIT) }
+    }
+
+    suspend fun journeyTotals(sinceUtcMillis: Long, untilUtcMillis: Long): List<JourneyModeTotals> =
+        accessHistory("statistics") { it.modeTotals(sinceUtcMillis, untilUtcMillis, FIX_GAP_NANOS) }
+
+    suspend fun saveJourneyDetails(id: String, name: String, notes: String): Boolean =
+        changeHistory("edit journey") { dao ->
+            dao.updateLiveDetails(id, name.trim().ifEmpty { null }, notes.trim().ifEmpty { null })
+        } == 1
+
+    suspend fun deleteJourney(id: String): Boolean =
+        changeHistory("delete journey") { it.deleteClosed(id, JourneySource.LIVE) } == 1
+
+    suspend fun clearJourneys(): Boolean = changeHistory("clear history", JourneyDao::clearLiveHistory) != null
+
+    private suspend fun changeHistory(operation: String, write: (JourneyDao) -> Int?): Int? =
+        accessHistory(operation) { dao ->
+            write(dao).also { count -> if (count != null && count > 0) historyRevision.update { it + 1 } }
+        }
+
+    private suspend fun <T> accessHistory(operation: String, block: (JourneyDao) -> T): T = withContext(Dispatchers.IO) {
+        prepareDatabase()
+        historyAccess.withLock {
+            if (BuildConfig.DEBUG) {
+                Log.d("MotionAtlasHistory", "$operation on ${Thread.currentThread().name} (TID ${Process.myTid()})")
+            }
+            block(database.journeys())
+        }
     }
 
     private suspend fun prepareDatabase() = withContext(Dispatchers.IO) {

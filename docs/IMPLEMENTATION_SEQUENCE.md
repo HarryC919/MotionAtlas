@@ -29,12 +29,12 @@ The [Room-backed replay milestone](evaluation/README.md#room-backed-replay) and 
 
 - Verify Room/KSP with a minimal database compile and Android test. Implement versioned schema, ordered batch transactions, finalization and interrupted-session recovery in `data/`. Verify rollback, reopen, cascade deletion and commit-before-Saved on the real SQLite path.
 - Integrate `LocationManager`, precise/coarse permission states and a user-started location foreground service with notification controls. Record a walk with the screen locked, return to the app, save and reopen the journey on the target phone.
-- Add persisted history and detail with bounded point reads, editing and confirmed deletion. Confirm that interrupted journeys and simulations are explicitly identified.
+- Persisted history and detail support bounded point reads, name and notes editing, and confirmed single or bulk deletion. Interrupted journeys remain identified in live history. Debug simulation history uses a separate store.
 
 ## 4. Atlas and statistics
 
 - The [full AMap 3D Map SDK](adr/0005-map-provider.md) is integrated. Atlas and journey details display segmented paths, with bounded reads, filters and a route-only fallback. The [map verification record](evaluation/README.md#atlas-and-amap) covers OnePlus tile loading and emulator network-loss behavior.
-- Implement date-range and mode aggregates over saved live records. Verify alignment on a local route, antimeridian rendering, network loss and simulation exclusion.
+- Statistics show date-range and mode aggregates over saved live records. Coverage and history verification are recorded in [evaluation](evaluation/README.md#journey-management-and-statistics). Known-route alignment and the Rail field trial remain physical-device checks.
 
 ## 5. Evaluation and submission
 

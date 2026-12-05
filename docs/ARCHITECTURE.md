@@ -1,6 +1,6 @@
 # MotionAtlas Architecture
 
-The app implements live location, foreground recording and saved summaries. Debug builds also run synthetic replay through the tracking workers into Room. Road, Rail, Air and Water share one sampling, metrics and persistence pipeline. A journey has one stable mode and subtype ID. Labels and display units belong to the UI.
+The app implements live location, foreground recording, editable journey history, Atlas and personal statistics. Debug builds also run synthetic replay through the tracking workers into Room. Road, Rail, Air and Water share one sampling, metrics and persistence pipeline. A journey has one stable mode and subtype ID. Labels and display units belong to the UI.
 
 ## Components
 
@@ -37,7 +37,7 @@ flowchart LR
 - **T1 `motionatlas-acquisition`.** One `HandlerThread` owns platform listener registration, removal and callbacks. Copy Android `Location` fields immediately into an immutable sample with a subscription token and source ordinal. Replay emits the same event type on T1 and uses an injected clock. At most one source subscription is active.
 - **T2 `motionatlas-processing`.** One long-lived loop on a named single-thread executor owns mutable session state, validation, metrics, segment IDs, batch formation and published snapshots. `take` or a timed `poll` sleeps until an event, a batch deadline or a freshness deadline. Use `StateFlow` to publish the latest snapshot. It may conflate UI updates.
 - **T3 `motionatlas-storage`.** One named single-thread executor owns the write loop and invokes blocking Room transactions on that worker. It sends one acknowledgement per operation. Audit where actual SQLite work runs before recording thread evidence.
-- **History reads.** Use Room's supported background query execution with bounded results. Geometry and other expensive work can use a shared background dispatcher when needed. Trace actual executor threads.
+- **History access.** The app dispatches closed-journey reads and metadata mutations to `Dispatchers.IO`. A history mutex serializes these operations within the app and a revision wakes visible history, Atlas and statistics readers after a committed change. The recording writer continues to own operations for active sessions. Geometry and other expensive work can use a shared background dispatcher when needed. Trace actual executor threads.
 
 The executors host one loop per worker. Individual fixes and writes go through application queues. A service runs lifecycle callbacks on the main thread, and a coroutine's dispatcher determines where it executes.
 
@@ -76,7 +76,7 @@ T3 opens a journey in a transaction after checking that no unfinished journey ex
 
 Stop enqueuing writes for a journey on the first transaction failure. T3 fences any queued operations for that same journey and acknowledges them as skipped. MVP automatic retry count is zero. A recovery transaction reads durable state before offering another session. If recovery itself fails, keep the storage error visible and preserve the underlying database. A successfully saved journey must reopen with consistent counts, segment boundaries and summary values. Keep interrupted journeys available to inspect and delete.
 
-Personal statistics select Saved live journeys by start UTC in a half-open date window. Incomplete saved routes contribute measured distance with a visible completeness flag, while interrupted and simulation records are excluded by default. Deletion is an explicit cascading transaction. Export is later work through Android's document picker. Keep history in app-private database storage with explicit backup and transfer exclusions.
+Personal statistics select Saved live journeys by start UTC in a half-open date window. The filters use all dates or a rolling 7- or 30-day window. Saved live records contribute to journey count even if no distance is available. The distance sum uses observed intervals and stays unavailable when the selection contains none. The completeness check flags a missing observation, recorded loss, a non-pause segment break or at least five seconds of unobserved active time. Interrupted and simulation records are excluded. Single-journey deletion cascades to track points. Bulk deletion checks for an active journey and removes closed live records in one Room transaction. Keep history in app-private database storage with explicit backup and transfer exclusions. Export through Android's document picker is later work.
 
 ## Measurement contract
 

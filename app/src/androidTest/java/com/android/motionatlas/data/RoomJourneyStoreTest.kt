@@ -195,7 +195,7 @@ class RoomJourneyStoreTest {
         assertEquals(JourneyStatus.SAVED, completed.status)
         assertEquals(2L, completed.acquisitionDrops)
         assertEquals(1L, completed.storageBackpressureDrops)
-        assertEquals(1, database.journeys().deleteClosed(id))
+        assertEquals(1, database.journeys().deleteClosed(id, JourneySource.SIMULATION))
         assertNull(database.journeys().find(id))
         assertTrue(database.journeys().points(id, 0, 32).isEmpty())
     }

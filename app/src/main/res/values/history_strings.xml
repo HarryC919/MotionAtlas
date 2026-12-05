@@ -1,0 +1,41 @@
+<resources>
+    <string name="cancel">Cancel</string>
+    <string name="history_retry">Retry</string>
+    <string name="journey_edit">Edit details</string>
+    <string name="journey_edit_title">Edit journey</string>
+    <string name="journey_name_field">Name</string>
+    <string name="journey_notes">Notes</string>
+    <string name="journey_save_details">Save changes</string>
+    <string name="journey_saving_details">Saving changes…</string>
+    <string name="journey_edit_failed">Changes could not be saved. Try again.</string>
+    <string name="journey_delete">Delete journey</string>
+    <string name="journey_delete_title">Delete this journey?</string>
+    <string name="journey_delete_message">This permanently removes the journey and its recorded points.</string>
+    <string name="journey_delete_confirm">Delete</string>
+    <string name="journey_deleting">Deleting…</string>
+    <string name="journey_delete_failed">The journey could not be deleted. Try again.</string>
+    <string name="settings_history">Journey storage</string>
+    <string name="settings_history_storage">Journey history and notes are stored on this device.</string>
+    <string name="history_clear">Delete all journeys</string>
+    <string name="history_clear_title">Delete all journeys?</string>
+    <string name="history_clear_message">This permanently removes all saved and interrupted journeys and their recorded points.</string>
+    <string name="history_clear_blocked">Stop the active recording before deleting all journeys.</string>
+    <string name="history_clear_failed">Journey history could not be cleared. Try again.</string>
+    <string name="history_cleared">Journey history cleared.</string>
+    <string name="statistics_loading">Loading statistics…</string>
+    <string name="statistics_load_failed">Statistics could not be loaded.</string>
+    <string name="statistics_empty">No saved journeys match these filters.</string>
+    <string name="statistics_distance">Measured distance</string>
+    <string name="statistics_distance_unavailable">Unavailable</string>
+    <string name="statistics_by_mode">By transport mode</string>
+    <string name="statistics_meters">%1$.1f m</string>
+    <string name="statistics_kilometers">%1$.2f km</string>
+    <plurals name="statistics_journey_count">
+        <item quantity="one">%1$d journey</item>
+        <item quantity="other">%1$d journeys</item>
+    </plurals>
+    <plurals name="statistics_incomplete">
+        <item quantity="one">GPS coverage was incomplete on %1$d journey.</item>
+        <item quantity="other">GPS coverage was incomplete on %1$d journeys.</item>
+    </plurals>
+</resources>

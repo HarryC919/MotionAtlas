@@ -1,6 +1,7 @@
 package com.android.motionatlas.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.ui.graphics.Color
 import com.android.motionatlas.R
 import com.android.motionatlas.domain.TransportMode
 
@@ -12,6 +13,14 @@ internal val TransportMode.label: Int
         TransportMode.AIR -> R.string.mode_air
         TransportMode.WATER -> R.string.mode_water
     }
+
+internal fun routeColor(modeId: String): Color = when (modeId) {
+    TransportMode.ROAD.id -> Color(0xFF16804B)
+    TransportMode.RAIL.id -> Color(0xFF2868D5)
+    TransportMode.AIR.id -> Color(0xFF8B4BCD)
+    TransportMode.WATER.id -> Color(0xFFBC6B05)
+    else -> Color(0xFF6C727F)
+}
 
 internal data class TransportOption(val id: String, @param:StringRes @get:StringRes val label: Int)
 

@@ -6,5 +6,4 @@
     <string name="tab_statistics">Statistics</string>
     <string name="settings">Settings</string>
     <string name="back">Back</string>
-    <string name="statistics_placeholder">Distance and journey totals will appear here when recording is available.</string>
 </resources>

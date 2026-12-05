@@ -29,7 +29,9 @@ adb shell am start -n com.android.motionatlas/.MainActivity
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Build observations, test counts and device scope are recorded separately. [Foundation verification](docs/evaluation/FOUNDATION.md)
 
-In **Live**, choose a mode and subtype, grant precise location and tap **Start recording**. Pause, resume and stop from the app or from the recording notification when notifications are enabled. The **Journeys** tab opens saved and interrupted summaries. Approximate location can provide a preview when the platform network provider is available.
+In **Live**, choose a mode and subtype, grant precise location and tap **Start recording**. Pause, resume and stop from the app or from the recording notification when notifications are enabled. Approximate location can provide a preview when the platform network provider is available.
+
+In **Journeys**, open a saved or interrupted recording to view its summary and track. Choose **Edit details** to update its name and notes. **Delete journey** asks for confirmation. **Settings → Delete all journeys** clears saved and interrupted live recordings after confirmation while recording is idle. **Statistics** shows measured distance, journey count and a mode breakdown for all dates, the past 7 days or the past 30 days.
 
 In the Debug build, open **Settings → Replay a journey** and select a mode. The screen runs the checked-in synthetic route and displays its measured summary, worker thread IDs and queue counts. The Debug Room database retains the route and its summary. Reopen the replay screen to see the latest simulations under **Replay history**. [Replay evidence](docs/evaluation/README.md)
 

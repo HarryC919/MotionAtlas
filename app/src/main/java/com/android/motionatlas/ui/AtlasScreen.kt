@@ -15,13 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,16 +25,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import com.android.motionatlas.R
 import com.android.motionatlas.data.ATLAS_ROUTE_LIMIT
-import com.android.motionatlas.data.AtlasRoutes
 import com.android.motionatlas.data.JourneyRoute
 import com.android.motionatlas.data.JourneyStatus
 import com.android.motionatlas.domain.TransportMode
@@ -47,41 +38,16 @@ import com.android.motionatlas.map.MapRoute
 import com.android.motionatlas.map.RouteMap
 import com.android.motionatlas.tracking.LiveRecording
 import java.text.DateFormat
-import java.time.Duration
 import java.util.Date
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-
-private enum class AtlasPeriod(@get:StringRes val label: Int, val days: Long? = null) {
-    ALL(R.string.atlas_all_dates),
-    WEEK(R.string.atlas_past_week, 7),
-    MONTH(R.string.atlas_past_month, 30),
-}
 
 @Composable
 internal fun AtlasScreen(live: LiveRecording, consent: MapConsent, onOpenJourney: (String) -> Unit) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     var mode by rememberSaveable { mutableStateOf<TransportMode?>(null) }
-    var period by rememberSaveable { mutableStateOf(AtlasPeriod.ALL) }
-    var result by remember(live, mode, period) { mutableStateOf<Result<AtlasRoutes>?>(null) }
+    var period by rememberSaveable { mutableStateOf(JourneyPeriod.ALL) }
     val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
-
-    LaunchedEffect(live, lifecycle, mode, period) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            live.state.map { it.occupied }.distinctUntilChanged().collectLatest {
-                val now = System.currentTimeMillis()
-                val since = period.days?.let { now - Duration.ofDays(it).toMillis() }
-                result = try {
-                    Result.success(live.recentRoutes(mode, since ?: Long.MIN_VALUE, if (since == null) Long.MAX_VALUE else now))
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    Result.failure(failure)
-                }
-            }
-        }
+    val result = observeHistory(live, mode to period) {
+        val window = period.window(System.currentTimeMillis())
+        live.recentRoutes(mode, window.sinceUtcMillis, window.untilUtcMillis)
     }
 
     val atlas = result?.getOrNull()
@@ -91,19 +57,12 @@ internal fun AtlasScreen(live: LiveRecording, consent: MapConsent, onOpenJourney
         Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AtlasFilter(
-                selected = mode?.label ?: R.string.atlas_all_modes,
-                options = listOf(null to R.string.atlas_all_modes) + TransportMode.entries.map { it to it.label },
-                onSelect = { mode = it },
-            )
-            AtlasFilter(period.label, AtlasPeriod.entries.map { it to it.label }) { period = it }
-        }
+        JourneyFilters(mode, period, onMode = { mode = it }, onPeriod = { period = it })
         RouteMap(mapRoutes, consent, Modifier.weight(1f).fillMaxWidth(), onRouteClick = onOpenJourney)
 
         when {
             result == null -> AtlasMessage(R.string.atlas_loading_routes)
-            result?.isFailure == true -> AtlasMessage(R.string.journeys_load_failed)
+            result.isFailure -> AtlasMessage(R.string.journeys_load_failed)
             routes.isEmpty() -> AtlasMessage(R.string.atlas_empty)
             else -> {
                 if (atlas?.hasMore == true) {
@@ -124,6 +83,7 @@ internal fun AtlasScreen(live: LiveRecording, consent: MapConsent, onOpenJourney
                             Box(Modifier.size(10.dp).background(routeColor(journey.modeId), CircleShape))
                             Column {
                                 Text(journeyTitle(journey), style = MaterialTheme.typography.titleSmall)
+                                if (journey.name != null) Text(journeyTransport(journey), style = MaterialTheme.typography.bodySmall)
                                 Text(dateFormat.format(Date(journey.startedAtUtcMillis)), style = MaterialTheme.typography.bodySmall)
                                 if (journey.status == JourneyStatus.INTERRUPTED) AtlasMessage(R.string.recording_interrupted)
                             }
@@ -136,35 +96,8 @@ internal fun AtlasScreen(live: LiveRecording, consent: MapConsent, onOpenJourney
 }
 
 @Composable
-private fun <T> AtlasFilter(@StringRes selected: Int, options: List<Pair<T, Int>>, onSelect: (T) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { expanded = true }) { Text(stringResource(selected)) }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            for ((value, label) in options) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(label)) },
-                    onClick = {
-                        expanded = false
-                        onSelect(value)
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun AtlasMessage(@StringRes message: Int) {
     Text(stringResource(message), style = MaterialTheme.typography.bodySmall)
 }
 
 internal fun JourneyRoute.mapRoute() = MapRoute(journey.id, routeColor(journey.modeId), points)
-
-private fun routeColor(modeId: String): Color = when (modeId) {
-    TransportMode.ROAD.id -> Color(0xFF16804B)
-    TransportMode.RAIL.id -> Color(0xFF2868D5)
-    TransportMode.AIR.id -> Color(0xFF8B4BCD)
-    TransportMode.WATER.id -> Color(0xFFBC6B05)
-    else -> Color(0xFF6C727F)
-}

@@ -68,6 +68,21 @@ class MotionAtlasNavigationTest {
     }
 
     @Test
+    fun statisticsFiltersSurviveActivityRecreation() {
+        compose.onNodeWithText("Statistics").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("All modes").performClick()
+        compose.onNodeWithText("Water").performClick()
+        compose.onNodeWithText("All dates").performClick()
+        compose.onNodeWithText("Past 30 days").performClick()
+
+        compose.activityRule.scenario.recreate()
+
+        compose.onNodeWithText("Statistics").assertIsSelected()
+        compose.onNodeWithText("Water").assertIsDisplayed()
+        compose.onNodeWithText("Past 30 days").assertIsDisplayed()
+    }
+
+    @Test
     fun liveRetainsTheChosenRailSubtypeAcrossTabs() {
         compose.onNodeWithText("Rail").performClick()
         compose.onNodeWithText("High-speed rail").performClick()

@@ -1,6 +1,7 @@
 package com.android.motionatlas.data
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -11,6 +12,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Update
 import com.android.motionatlas.domain.SegmentBoundary
 import com.android.motionatlas.domain.SpeedSource
@@ -40,6 +42,8 @@ internal data class JourneyEntity(
     val acquisitionDrops: Long = 0,
     val storageBackpressureDrops: Long = 0,
     val metricsVersion: Int = 1,
+    val name: String? = null,
+    val notes: String? = null,
 )
 
 @Entity(
@@ -76,6 +80,13 @@ internal data class TrackCoordinate(
     val segmentOrdinal: Int,
     val latitudeDegrees: Double,
     val longitudeDegrees: Double,
+)
+
+internal data class JourneyModeTotals(
+    val modeId: String,
+    val journeyCount: Long,
+    val measuredDistanceMeters: Double?,
+    val incompleteCount: Long,
 )
 
 @Dao
@@ -116,6 +127,26 @@ internal interface JourneyDao {
 
     @Query(
         """
+        SELECT modeId, COUNT(*) AS journeyCount,
+            SUM(CASE WHEN observedDurationNanos > 0 THEN measuredDistanceMeters END) AS measuredDistanceMeters,
+            COUNT(CASE WHEN measuredDistanceMeters IS NULL OR observedDurationNanos = 0
+                OR acquisitionDrops > 0 OR storageBackpressureDrops > 0
+                OR recordedDurationNanos - observedDurationNanos >= :coverageGapNanos
+                OR (segmentCount > 1 AND EXISTS (
+                    SELECT 1 FROM track_points AS p WHERE p.journeyId = journeys.id AND p.boundary <> 'PAUSE'
+                ))
+                THEN 1 END) AS incompleteCount
+        FROM journeys
+        WHERE source = 'LIVE' AND status = 'SAVED'
+            AND startedAtUtcMillis >= :sinceUtcMillis AND startedAtUtcMillis < :untilUtcMillis
+        GROUP BY modeId
+        ORDER BY modeId
+        """,
+    )
+    fun modeTotals(sinceUtcMillis: Long, untilUtcMillis: Long, coverageGapNanos: Long): List<JourneyModeTotals>
+
+    @Query(
+        """
         SELECT * FROM track_points WHERE journeyId = :id AND sequence > :afterSequence
         ORDER BY sequence LIMIT :limit
         """,
@@ -150,11 +181,27 @@ internal interface JourneyDao {
     @Query("UPDATE journeys SET status = 'INTERRUPTED', endedAtUtcMillis = checkpointAtUtcMillis WHERE status = 'OPEN'")
     fun recoverInterrupted(): Int
 
-    @Query("DELETE FROM journeys WHERE id = :id AND status <> 'OPEN'")
-    fun deleteClosed(id: String): Int
+    @Query("UPDATE journeys SET name = :name, notes = :notes WHERE id = :id AND source = 'LIVE' AND status <> 'OPEN'")
+    fun updateLiveDetails(id: String, name: String?, notes: String?): Int
+
+    @Query("DELETE FROM journeys WHERE id = :id AND source = :source AND status <> 'OPEN'")
+    fun deleteClosed(id: String, source: JourneySource): Int
+
+    @Query("SELECT EXISTS(SELECT 1 FROM journeys WHERE source = 'LIVE' AND status = 'OPEN')")
+    fun hasOpenLiveJourney(): Boolean
+
+    @Query("DELETE FROM journeys WHERE source = 'LIVE' AND status <> 'OPEN'")
+    fun deleteClosedLive(): Int
+
+    @Transaction
+    fun clearLiveHistory(): Int? = if (hasOpenLiveJourney()) null else deleteClosedLive()
 }
 
-@Database(entities = [JourneyEntity::class, TrackPointEntity::class], version = 1)
+@Database(
+    entities = [JourneyEntity::class, TrackPointEntity::class],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 internal abstract class MotionAtlasDatabase : RoomDatabase() {
     abstract fun journeys(): JourneyDao
 

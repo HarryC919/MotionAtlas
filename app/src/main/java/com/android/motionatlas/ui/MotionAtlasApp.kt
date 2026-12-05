@@ -7,10 +7,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
@@ -39,7 +36,6 @@ private enum class HomeTab(@get:StringRes val label: Int) {
     JOURNEYS(R.string.tab_journeys),
     STATISTICS(R.string.tab_statistics)
 }
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MotionAtlasApp(activity: ComponentActivity, liveRequest: Int) {
@@ -107,10 +103,10 @@ internal fun MotionAtlasApp(activity: ComponentActivity, liveRequest: Int) {
             }
 
             when {
-                settingsOpen -> SettingsContent()
+                settingsOpen -> SettingsScreen(live, onHistoryCleared = { selectedJourneyId = null })
                 selectedTab == HomeTab.LIVE -> tabState.SaveableStateProvider(HomeTab.LIVE.name) { LiveScreen(activity, live) }
                 selectedTab == HomeTab.JOURNEYS -> tabState.SaveableStateProvider(HomeTab.JOURNEYS.name) {
-                    JourneysScreen(activity, live, selectedJourneyId, onSelect = { selectedJourneyId = it }, mapConsent = mapConsent)
+                    JourneysScreen(live, selectedJourneyId, onSelect = { selectedJourneyId = it }, mapConsent = mapConsent)
                 }
                 selectedTab == HomeTab.ATLAS -> tabState.SaveableStateProvider(HomeTab.ATLAS.name) {
                     AtlasScreen(live, mapConsent, onOpenJourney = {
@@ -118,17 +114,8 @@ internal fun MotionAtlasApp(activity: ComponentActivity, liveRequest: Int) {
                         selectedTab = HomeTab.JOURNEYS
                     })
                 }
-                else -> Placeholder(R.string.statistics_placeholder)
+                else -> tabState.SaveableStateProvider(HomeTab.STATISTICS.name) { StatisticsScreen(live) }
             }
         }
     }
-}
-
-@Composable
-private fun Placeholder(@StringRes message: Int) {
-    Text(
-        text = stringResource(message),
-        modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
-        style = MaterialTheme.typography.bodyLarge,
-    )
 }

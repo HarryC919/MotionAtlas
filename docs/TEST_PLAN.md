@@ -49,6 +49,12 @@ Use the OnePlus PLC110 as the primary acceptance device. RhythmStep recorded And
 5. Exercise task removal, user Stop from Android's active-app UI, force-stop and reboot as separate cases. Reopen and check durable-prefix recovery and absence of automatic resumption.
 6. For map acceptance, check a known local route, a synthetic route abroad, mode filters, route paging, attribution, antimeridian rendering and offline fallback. Verify storage and metrics still work without tiles.
 
+### Journey management and statistics
+
+1. Open a version 1 database containing a saved journey and track points with the current build. Confirm that its summary, track and status survive the upgrade.
+2. Rename a synthetic journey and add a note. Verify the new name in Journeys and Atlas and the note in detail after restarting the app. Cancel the deletion once, then confirm it and verify cascade removal and updated totals. Repeat with the confirmed bulk action in Settings. Confirm that recording blocks bulk deletion.
+3. Check both rolling date filters and the transport filter. Verify that the start boundary is included and the end boundary excluded. Exclude interrupted, open and simulated records. Distinguish a measured zero from unavailable distance and show incomplete GPS coverage, including a short recorded provider outage.
+
 ### Rail field trial
 
 Run this test on the December 12, 2026 train journey in mainland China after verifying the screen-locked walk on the course phone.
