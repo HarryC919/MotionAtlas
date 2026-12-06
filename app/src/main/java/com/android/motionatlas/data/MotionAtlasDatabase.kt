@@ -87,6 +87,10 @@ internal data class JourneyModeTotals(
     val journeyCount: Long,
     val measuredDistanceMeters: Double?,
     val incompleteCount: Long,
+    val recordedDurationNanos: Long = 0,
+    val longestDistanceMeters: Double? = null,
+    /** Comma-separated stable subtype IDs that contribute to the measured distance. */
+    val measuredSubtypeIds: String? = null,
 )
 
 @Dao
@@ -116,6 +120,18 @@ internal interface JourneyDao {
     @Query(
         """
         SELECT * FROM journeys
+        WHERE source = 'LIVE' AND status <> 'OPEN'
+            AND startedAtUtcMillis >= :sinceUtcMillis AND startedAtUtcMillis < :untilUtcMillis
+            AND (:modeId IS NULL OR modeId = :modeId)
+        ORDER BY startedAtUtcMillis DESC, rowid DESC
+        LIMIT :limit
+        """,
+    )
+    fun closedLive(modeId: String?, sinceUtcMillis: Long, untilUtcMillis: Long, limit: Int): List<JourneyEntity>
+
+    @Query(
+        """
+        SELECT * FROM journeys
         WHERE source = 'LIVE' AND status <> 'OPEN' AND acceptedPoints > 0
             AND startedAtUtcMillis BETWEEN :sinceUtcMillis AND :untilUtcMillis
             AND (:modeId IS NULL OR modeId = :modeId)
@@ -129,6 +145,11 @@ internal interface JourneyDao {
         """
         SELECT modeId, COUNT(*) AS journeyCount,
             SUM(CASE WHEN observedDurationNanos > 0 THEN measuredDistanceMeters END) AS measuredDistanceMeters,
+            COALESCE(SUM(recordedDurationNanos), 0) AS recordedDurationNanos,
+            MAX(CASE WHEN observedDurationNanos > 0 THEN measuredDistanceMeters END) AS longestDistanceMeters,
+            GROUP_CONCAT(DISTINCT CASE
+                WHEN observedDurationNanos > 0 AND measuredDistanceMeters IS NOT NULL THEN subtypeId
+            END) AS measuredSubtypeIds,
             COUNT(CASE WHEN measuredDistanceMeters IS NULL OR observedDurationNanos = 0
                 OR acquisitionDrops > 0 OR storageBackpressureDrops > 0
                 OR recordedDurationNanos - observedDurationNanos >= :coverageGapNanos

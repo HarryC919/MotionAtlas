@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -86,7 +87,7 @@ internal fun RouteMap(
     }
 
     Column(modifier) {
-        Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.large)) {
+        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) {
             if (online && status != BasemapStatus.UNAVAILABLE) {
                 key(attempt) {
                     AmapBasemap(
@@ -116,41 +117,45 @@ internal fun RouteMap(
             if (configured && !consent.enabled) {
                 TextButton(onClick = { showConsent = true }) { Text(stringResource(R.string.map_enable)) }
             }
-            if (configured && consent.enabled) {
-                if (online && status == BasemapStatus.UNAVAILABLE) {
-                    TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.map_retry)) }
-                }
-                TextButton(onClick = {
-                    consent.setEnabled(false)
-                    revokeAmapConsent(context)
-                }) { Text(stringResource(R.string.map_disable)) }
+            // Turning AMap off lives in Settings, away from map gestures where it was easy to hit by accident.
+            if (configured && consent.enabled && online && status == BasemapStatus.UNAVAILABLE) {
+                TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.map_retry)) }
             }
         }
     }
     if (showConsent && configured) {
-        val uriHandler = LocalUriHandler.current
-        AlertDialog(
-            onDismissRequest = { showConsent = false },
-            title = { Text(stringResource(R.string.map_privacy_title)) },
-            text = {
-                Column {
-                    Text(stringResource(R.string.map_privacy_summary))
-                    TextButton(onClick = { uriHandler.openUri("https://lbs.amap.com/pages/privacy/") }) {
-                        Text(stringResource(R.string.map_privacy_link))
-                    }
-                }
+        AmapConsentDialog(
+            onAccept = {
+                showConsent = false
+                consent.setEnabled(true)
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    showConsent = false
-                    consent.setEnabled(true)
-                }) { Text(stringResource(R.string.map_privacy_accept)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showConsent = false }) { Text(stringResource(R.string.map_privacy_decline)) }
-            },
+            onDismiss = { showConsent = false },
         )
     }
+}
+
+/** Explains what the AMap SDK can learn before the user opts in. Shared by maps and Settings. */
+@Composable
+internal fun AmapConsentDialog(onAccept: () -> Unit, onDismiss: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.map_privacy_title)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.map_privacy_summary))
+                TextButton(onClick = { uriHandler.openUri("https://lbs.amap.com/pages/privacy/") }) {
+                    Text(stringResource(R.string.map_privacy_link))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onAccept) { Text(stringResource(R.string.map_privacy_accept)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.map_privacy_decline)) }
+        },
+    )
 }
 
 @Composable

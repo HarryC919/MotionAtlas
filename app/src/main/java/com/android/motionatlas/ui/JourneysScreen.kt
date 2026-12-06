@@ -1,35 +1,51 @@
 package com.android.motionatlas.ui
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.android.motionatlas.R
+import com.android.motionatlas.data.JOURNEY_PAGE_SIZE
 import com.android.motionatlas.data.JourneyEntity
+import com.android.motionatlas.data.JourneyPage
 import com.android.motionatlas.data.JourneyRoute
 import com.android.motionatlas.data.JourneyStatus
 import com.android.motionatlas.domain.TransportMode
@@ -37,63 +53,233 @@ import com.android.motionatlas.map.MapConsent
 import com.android.motionatlas.map.RouteMap
 import com.android.motionatlas.tracking.LiveRecording
 import java.text.DateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Date
 import kotlinx.coroutines.launch
+import com.android.motionatlas.ui.theme.LocalDarkTheme
 
 @Composable
 internal fun JourneysScreen(
     live: LiveRecording,
-    selectedId: String?,
-    onSelect: (String?) -> Unit,
-    mapConsent: MapConsent,
+    speedUnitPreferences: SpeedUnitPreferences,
+    onSelect: (String) -> Unit,
+    onGoLive: () -> Unit,
 ) {
-    val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
-
-    BackHandler(enabled = selectedId != null) { onSelect(null) }
-    if (selectedId != null) {
-        key(selectedId) {
-            OpenJourney(live, selectedId, dateFormat, mapConsent, onBack = { onSelect(null) })
-        }
-        return
+    val unitOverrides by speedUnitPreferences.units.collectAsState()
+    var mode by rememberSaveable { mutableStateOf<TransportMode?>(null) }
+    var period by rememberSaveable { mutableStateOf(JourneyPeriod.ALL) }
+    var limit by rememberSaveable { mutableIntStateOf(JOURNEY_PAGE_SIZE) }
+    var retry by remember { mutableIntStateOf(0) }
+    val filterKey = mode to period
+    val result = observeHistory(live, listOf(mode, period, limit, retry)) {
+        val window = period.window(System.currentTimeMillis())
+        live.recentJourneys(mode, window.sinceUtcMillis, window.untilUtcMillis, limit)
     }
+    // Keep the loaded rows visible while a longer page loads so the list does not jump.
+    var lastLoaded by remember { mutableStateOf<Pair<Any, Result<JourneyPage>>?>(null) }
+    LaunchedEffect(result) { if (result != null) lastLoaded = filterKey to result }
+    val shown = result ?: lastLoaded?.takeIf { it.first == filterKey }?.second
 
-    val result = observeHistory(live, request = live::recentJourneys)
-    val journeys = result?.getOrNull().orEmpty()
-    when {
-        journeys.isNotEmpty() -> LazyColumn(
-            contentPadding = PaddingValues(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(journeys, key = { it.id }) { journey ->
-                OutlinedCard(onClick = { onSelect(journey.id) }, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(journeyTitle(journey), style = MaterialTheme.typography.titleMedium)
-                        if (journey.name != null) Text(journeyTransport(journey), style = MaterialTheme.typography.bodySmall)
-                        Text(dateFormat.format(Date(journey.startedAtUtcMillis)))
-                        val detail = if (journey.acceptedPoints == 0L) stringResource(R.string.recording_no_fixes)
-                            else trackCounts(journey.acceptedPoints, journey.segmentCount)
-                        Text(detail)
-                        if (journey.status == JourneyStatus.INTERRUPTED) {
-                            Text(stringResource(R.string.recording_interrupted))
-                        }
+    JourneyHistoryContent(
+        result = shown,
+        onSelect = onSelect,
+        onGoLive = onGoLive,
+        onRetry = { retry++ },
+        filtered = mode != null || period != JourneyPeriod.ALL,
+        onClearFilters = {
+            mode = null
+            period = JourneyPeriod.ALL
+            limit = JOURNEY_PAGE_SIZE
+        },
+        onShowMore = { limit += JOURNEY_PAGE_SIZE },
+        distanceUnit = { journey -> journeyDistanceUnit(journey, speedUnitPreferences, unitOverrides) },
+        filters = {
+            JourneyFilters(mode, period, onMode = {
+                mode = it
+                limit = JOURNEY_PAGE_SIZE
+            }, onPeriod = {
+                period = it
+                limit = JOURNEY_PAGE_SIZE
+            })
+        },
+    )
+}
+
+internal fun journeyDistanceUnit(
+    journey: JourneyEntity,
+    preferences: SpeedUnitPreferences,
+    overrides: Map<String, SpeedUnit>,
+): DistanceUnit = transportModeOf(journey.modeId)?.let { distanceUnitFor(preferences.unitFor(it, journey.subtypeId, overrides)) }
+    ?: DistanceUnit.KILOMETER
+
+@Composable
+internal fun JourneyHistoryContent(
+    result: Result<JourneyPage>?,
+    onSelect: (String) -> Unit,
+    onGoLive: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    filtered: Boolean = false,
+    onClearFilters: () -> Unit = {},
+    onShowMore: () -> Unit = {},
+    distanceUnit: (JourneyEntity) -> DistanceUnit = { DistanceUnit.KILOMETER },
+    filters: @Composable () -> Unit = {},
+) {
+    val page = result?.getOrNull()
+    val journeys = page?.journeys.orEmpty()
+    val zone = remember { ZoneId.systemDefault() }
+    val timeFormat = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+    val groups = remember(journeys, zone) {
+        journeys.groupBy { Instant.ofEpochMilli(it.startedAtUtcMillis).atZone(zone).toLocalDate() }
+    }
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item(key = "filters") { filters() }
+        when {
+            journeys.isNotEmpty() -> {
+                for ((date, dayJourneys) in groups) {
+                    item(key = "day-$date") { DateHeader(date, zone) }
+                    items(dayJourneys, key = { it.id }) { journey ->
+                        JourneyRow(journey, timeFormat, distanceUnit(journey), onClick = { onSelect(journey.id) })
+                    }
+                }
+                if (page?.hasMore == true) {
+                    item(key = "more") {
+                        OutlinedButton(
+                            onClick = onShowMore,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("journeys_show_more"),
+                        ) { Text(stringResource(R.string.journeys_show_more)) }
                     }
                 }
             }
-        }
-        else -> {
-            val message = when {
-                result == null -> R.string.journeys_loading
-                result.isFailure -> R.string.journeys_load_failed
-                else -> R.string.journeys_empty
+            result == null -> item { StateMessage(stringResource(R.string.journeys_loading), icon = AppIcons.journeys) }
+            result.isFailure -> item {
+                StateMessage(
+                    title = stringResource(R.string.journeys_load_failed),
+                    icon = AppIcons.warning,
+                    actionLabel = stringResource(R.string.history_retry),
+                    onAction = onRetry,
+                )
             }
-            Text(stringResource(message), modifier = Modifier.padding(24.dp))
+            filtered -> item {
+                StateMessage(
+                    title = stringResource(R.string.journeys_no_match),
+                    icon = AppIcons.journeys,
+                    actionLabel = stringResource(R.string.history_clear_filters),
+                    onAction = onClearFilters,
+                )
+            }
+            else -> item {
+                StateMessage(
+                    title = stringResource(R.string.journeys_empty),
+                    body = stringResource(R.string.journeys_empty_body),
+                    icon = AppIcons.journeys,
+                    actionLabel = stringResource(R.string.journeys_go_live),
+                    onAction = onGoLive,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun OpenJourney(live: LiveRecording, id: String, dateFormat: DateFormat, mapConsent: MapConsent, onBack: () -> Unit) {
-    val result = observeHistory(live, id) { live.journeyRoute(id) }
+private fun DateHeader(date: LocalDate, zone: ZoneId) {
+    val today = LocalDate.now(zone)
+    val label = when (date) {
+        today -> stringResource(R.string.date_today)
+        today.minusDays(1) -> stringResource(R.string.date_yesterday)
+        else -> remember(date) { date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)) }
+    }
+    Text(
+        label,
+        modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun JourneyRow(journey: JourneyEntity, timeFormat: DateFormat, distanceUnit: DistanceUnit, onClick: () -> Unit) {
+    val mode = transportModeOf(journey.modeId)
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                mode?.icon() ?: AppIcons.journeys,
+                contentDescription = mode?.let { stringResource(it.label) },
+                tint = routeColor(journey.modeId, LocalDarkTheme.current),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    journeyShortTitle(journey),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val time = remember(journey.startedAtUtcMillis) { timeFormat.format(Date(journey.startedAtUtcMillis)) }
+                val meta = buildList {
+                    add(time)
+                    add(durationLabel(journey.recordedDurationNanos))
+                    if (journey.name != null) add(journeyTransport(journey))
+                }.joinToString(" · ")
+                Text(meta, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (journey.acceptedPoints == 0L) {
+                    Text(
+                        stringResource(R.string.recording_no_fixes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (journey.status == JourneyStatus.INTERRUPTED) {
+                    StatusBadge(stringResource(R.string.recording_interrupted), StatusTone.WARNING)
+                }
+            }
+            Text(
+                measuredDistanceLabel(journey.measuredDistanceMeters, journey.observedDurationNanos, distanceUnit),
+                style = MaterialTheme.typography.titleSmall,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun JourneyDetailScreen(
+    live: LiveRecording,
+    id: String,
+    mapConsent: MapConsent,
+    speedUnitPreferences: SpeedUnitPreferences,
+    onClose: () -> Unit,
+) {
+    key(id) { JourneyDetailPage(live, id, mapConsent, speedUnitPreferences, onClose) }
+}
+
+@Composable
+private fun JourneyDetailPage(
+    live: LiveRecording,
+    id: String,
+    mapConsent: MapConsent,
+    speedUnitPreferences: SpeedUnitPreferences,
+    onClose: () -> Unit,
+) {
+    val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    var retry by remember(id) { mutableIntStateOf(0) }
+    val result = observeHistory(live, id to retry) { live.journeyRoute(id) }
     val route = result?.getOrNull()
     var editOpen by rememberSaveable(id) { mutableStateOf(false) }
     var deleteOpen by remember(id) { mutableStateOf(false) }
@@ -121,19 +307,20 @@ private fun OpenJourney(live: LiveRecording, id: String, dateFormat: DateFormat,
     }
 
     if (route == null) {
-        if (result?.isSuccess == true) LaunchedEffect(id) { onBack() }
-        Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
-            val message = when {
-                result == null -> R.string.journeys_loading
-                result.isFailure -> R.string.journeys_load_failed
-                else -> R.string.journey_unavailable
-            }
-            Text(stringResource(message))
+        if (result?.isSuccess == true) LaunchedEffect(id) { onClose() }
+        when {
+            result == null -> StateMessage(stringResource(R.string.journeys_loading))
+            result.isFailure -> StateMessage(
+                title = stringResource(R.string.journeys_load_failed),
+                icon = AppIcons.warning,
+                actionLabel = stringResource(R.string.history_retry),
+                onAction = { retry++ },
+            )
+            else -> StateMessage(stringResource(R.string.journey_unavailable))
         }
         return
     }
-    JourneyDetail(route, dateFormat, mapConsent, onBack, onEdit = { editOpen = true }, onDelete = { deleteOpen = true })
+    JourneyDetail(route, dateFormat, mapConsent, speedUnitPreferences, onEdit = { editOpen = true }, onDelete = { deleteOpen = true })
     if (editOpen) {
         EditJourneyDialog(route.journey, saving, failed, onDismiss = { editOpen = false }) { name, notes ->
             perform({ live.saveJourneyDetails(id, name, notes) })
@@ -145,74 +332,152 @@ private fun OpenJourney(live: LiveRecording, id: String, dateFormat: DateFormat,
             failure = R.string.journey_delete_failed.takeIf { failed },
             busy = saving,
             onDismiss = { deleteOpen = false },
-            onDelete = { perform({ live.deleteJourney(id) }, after = onBack) },
+            onDelete = { perform({ live.deleteJourney(id) }, after = onClose) },
         )
     }
 }
 
 @Composable
-private fun JourneyDetail(
+internal fun JourneyDetail(
     route: JourneyRoute,
     dateFormat: DateFormat,
     mapConsent: MapConsent,
-    onBack: () -> Unit,
+    speedUnitPreferences: SpeedUnitPreferences,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val journey = route.journey
+    val unitOverrides by speedUnitPreferences.units.collectAsState()
+    val unavailable = stringResource(R.string.statistics_distance_unavailable)
+    val mode = transportModeOf(journey.modeId)
+    val hasFixes = journey.acceptedPoints > 0L
+    val speedUnit = mode?.let { speedUnitPreferences.unitFor(it, journey.subtypeId, unitOverrides) } ?: SpeedUnit.KMH
+    val distanceUnit = distanceUnitFor(speedUnit)
+    val topSpeed = journey.maxSpeedMetersPerSecond?.takeIf { hasFixes && mode != null }?.let { speedLabel(it, speedUnit) }
+    val averageSpeed = journey.averageSpeedMetersPerSecond()?.takeIf { hasFixes }
+    val pace = mode != null && usesPace(mode, journey.subtypeId)
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
-        Text(journeyTitle(journey), style = MaterialTheme.typography.headlineSmall)
-        if (journey.name != null) Text(journeyTransport(journey), style = MaterialTheme.typography.titleSmall)
-        val status = if (journey.status == JourneyStatus.INTERRUPTED) R.string.recording_interrupted else R.string.recording_saved
-        Text(stringResource(status))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onEdit) {
+        Text(journeyShortTitle(journey), style = MaterialTheme.typography.headlineSmall)
+        Text(
+            listOf(journeyTransport(journey), dateFormat.format(Date(journey.startedAtUtcMillis))).joinToString(" · "),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val interrupted = journey.status == JourneyStatus.INTERRUPTED
+            StatusBadge(
+                stringResource(if (interrupted) R.string.recording_interrupted else R.string.recording_saved),
+                if (interrupted) StatusTone.WARNING else StatusTone.SUCCESS,
+            )
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onEdit, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(AppIcons.edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
                 Text(stringResource(R.string.journey_edit))
-            }
-            TextButton(onClick = onDelete) {
-                Text(stringResource(R.string.journey_delete), color = MaterialTheme.colorScheme.error)
             }
         }
         if (route.points.isNotEmpty()) {
-            val mapRoutes = remember(route) { listOf(route.mapRoute()) }
-            RouteMap(mapRoutes, mapConsent, Modifier.fillMaxWidth().height(272.dp))
-            if (route.simplified) Text(stringResource(R.string.map_trace_simplified), style = MaterialTheme.typography.bodySmall)
+            val darkTheme = LocalDarkTheme.current
+            val mapRoutes = remember(route, darkTheme) { listOf(route.mapRoute(darkTheme)) }
+            RouteMap(mapRoutes, mapConsent, Modifier.fillMaxWidth().height(300.dp))
+            if (route.simplified) {
+                Text(stringResource(R.string.map_trace_simplified), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            StateMessage(
+                title = stringResource(R.string.recording_no_fixes),
+                body = stringResource(R.string.journey_no_fixes_detail),
+                icon = AppIcons.location,
+            )
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MetricPanel(
+                stringResource(R.string.recording_distance_label),
+                if (hasFixes) measuredDistanceLabel(journey.measuredDistanceMeters, journey.observedDurationNanos, distanceUnit) else unavailable,
+                Modifier.weight(1f),
+                valueTestTag = "journey_metric_distance",
+            )
+            MetricPanel(
+                stringResource(R.string.recording_duration_label),
+                durationLabel(journey.recordedDurationNanos),
+                Modifier.weight(1f),
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MetricPanel(
+                stringResource(if (pace) R.string.recording_average_pace_label else R.string.recording_average_speed_label),
+                if (pace) {
+                    formatPace(averageSpeed, distanceUnit)?.let { measurementText(it) } ?: unavailable
+                } else {
+                    averageSpeed?.let { speedLabel(it, speedUnit) } ?: unavailable
+                },
+                Modifier.weight(1f),
+                valueTestTag = "journey_metric_average",
+            )
+            MetricPanel(
+                stringResource(R.string.recording_top_speed_label),
+                topSpeed ?: unavailable,
+                Modifier.weight(1f),
+                valueTestTag = "journey_metric_top_speed",
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MetricPanel(
+                stringResource(R.string.recording_observed_label),
+                if (hasFixes) durationLabel(journey.observedDurationNanos) else unavailable,
+                Modifier.weight(1f),
+            )
+            if (pace) {
+                MetricPanel(
+                    stringResource(R.string.recording_average_speed_label),
+                    averageSpeed?.let { speedLabel(it, speedUnit) } ?: unavailable,
+                    Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+        }
+        SectionHeader(stringResource(R.string.journey_details))
         Text(stringResource(R.string.journey_started, dateFormat.format(Date(journey.startedAtUtcMillis))))
         journey.endedAtUtcMillis?.let { Text(stringResource(R.string.journey_ended, dateFormat.format(Date(it)))) }
-        Text(stringResource(R.string.recording_elapsed, durationLabel(journey.recordedDurationNanos)))
-        val dropped = journey.acquisitionDrops + journey.storageBackpressureDrops
-        if (dropped > 0L) Text(stringResource(R.string.recording_dropped, dropped))
-        if (journey.acceptedPoints == 0L) {
-            Text(stringResource(R.string.recording_no_fixes))
-        } else {
-            Text(trackCounts(journey.acceptedPoints, journey.segmentCount))
-            Text(stringResource(R.string.recording_observed, durationLabel(journey.observedDurationNanos)))
-            if (journey.observedDurationNanos > 0) {
-                journey.measuredDistanceMeters?.let { Text(stringResource(R.string.recording_distance, it)) }
-            }
-            val mode = TransportMode.entries.firstOrNull { it.id == journey.modeId }
-            if (mode != null) {
-                journey.maxSpeedMetersPerSecond?.let { Text(stringResource(R.string.recording_max_speed, speedLabel(mode, it))) }
-            }
+        if (hasFixes) Text(trackCounts(journey.acceptedPoints, journey.segmentCount))
+        val skipped = journey.acquisitionDrops + journey.storageBackpressureDrops
+        if (skipped > 0L) Text(skippedReadings(skipped))
+        journey.notes?.takeIf { it.isNotBlank() }?.let {
+            SectionHeader(stringResource(R.string.journey_notes))
+            Text(it, style = MaterialTheme.typography.bodyLarge)
         }
-        journey.notes?.let {
-            Text(stringResource(R.string.journey_notes), style = MaterialTheme.typography.titleSmall)
-            Text(it, style = MaterialTheme.typography.bodyMedium)
-        }
+        OutlinedButton(
+            onClick = onDelete,
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+        ) { Text(stringResource(R.string.journey_delete)) }
     }
 }
 
+/** Same definition as the live metric: measured distance over time with usable fixes. */
+internal fun JourneyEntity.averageSpeedMetersPerSecond(): Double? {
+    val distance = measuredDistanceMeters ?: return null
+    if (observedDurationNanos <= 0L) return null
+    return distance / (observedDurationNanos / 1_000_000_000.0)
+}
+
+/** A journey's own name, or its subtype ("Car") when it has none. */
 @Composable
-internal fun journeyTitle(journey: JourneyEntity): String = journey.name ?: journeyTransport(journey)
+internal fun journeyShortTitle(journey: JourneyEntity): String {
+    journey.name?.let { return it }
+    val mode = transportModeOf(journey.modeId) ?: return journey.modeId
+    val subtype = transportOptions.getValue(mode).firstOrNull { it.id == journey.subtypeId }
+    return stringResource(subtype?.label ?: mode.label)
+}
 
 @Composable
 internal fun journeyTransport(journey: JourneyEntity): String {
-    val mode = TransportMode.entries.firstOrNull { it.id == journey.modeId } ?: return journey.modeId
+    val mode = transportModeOf(journey.modeId) ?: return journey.modeId
     val label = stringResource(mode.label)
     val subtype = transportOptions.getValue(mode).firstOrNull { it.id == journey.subtypeId } ?: return label
     return stringResource(R.string.journey_name, label, stringResource(subtype.label))

@@ -1,0 +1,26 @@
+<resources>
+    <string name="unit_kmh_short">km/h</string>
+    <string name="unit_ms_short">m/s</string>
+    <string name="unit_mph_short">mph</string>
+    <string name="unit_kn_short">kn</string>
+    <string name="unit_kmh_full">km/h</string>
+    <string name="unit_ms_full">m/s</string>
+    <string name="unit_mph_full">mph (mi/h)</string>
+    <string name="unit_kn_full">kn (nautical miles per hour)</string>
+    <string name="unit_m_short">m</string>
+    <string name="unit_km_short">km</string>
+    <string name="unit_ft_short">ft</string>
+    <string name="unit_mi_short">mi</string>
+    <string name="unit_nmi_short">nmi</string>
+    <string name="unit_pace_per_km">/km</string>
+    <string name="unit_pace_per_mi">/mi</string>
+    <string name="measurement_value">%1$s %2$s</string>
+    <string name="direction_n">N</string>
+    <string name="direction_ne">NE</string>
+    <string name="direction_e">E</string>
+    <string name="direction_se">SE</string>
+    <string name="direction_s">S</string>
+    <string name="direction_sw">SW</string>
+    <string name="direction_w">W</string>
+    <string name="direction_nw">NW</string>
+</resources>

@@ -18,6 +18,7 @@ import com.android.motionatlas.data.DETAIL_POINT_LIMIT
 import com.android.motionatlas.data.JourneyDao
 import com.android.motionatlas.data.JourneyEntity
 import com.android.motionatlas.data.JourneyModeTotals
+import com.android.motionatlas.data.JourneyPage
 import com.android.motionatlas.data.JourneyRoute
 import com.android.motionatlas.data.JourneyStatus
 import com.android.motionatlas.data.MotionAtlasDatabase
@@ -49,6 +50,8 @@ internal data class LiveRecordingState(
     val problem: StartProblem? = null,
     val pendingCommand: LiveCommand? = null,
     val requestedJourneyId: UUID? = null,
+    /** The journey the last finished session wrote, kept so Live can link to it until dismissed. */
+    val finishedJourneyId: UUID? = null,
 )
 
 /** Main owns the service lease. The engine keeps sole ownership of recording state. */
@@ -105,6 +108,12 @@ internal class LiveRecording(private val context: MotionAtlasApplication) {
         }
     }
 
+    /** Clears a finished session's summary from Live. Has no effect while a session is active. */
+    @MainThread
+    fun dismissOutcome() {
+        if (!state.value.occupied) mutableState.value = LiveRecordingState()
+    }
+
     @MainThread
     fun takeRequest(): RecordingSpec? = request.also { request = null }
 
@@ -133,6 +142,8 @@ internal class LiveRecording(private val context: MotionAtlasApplication) {
                     val previous = state.value
                     val pending = previous.pendingCommand?.takeIf { it.isAwaiting(snapshot.phase) }
                     mutableState.value = previous.copy(snapshot = snapshot, pendingCommand = pending)
+                    // The engine releases GPS while paused, so the visible preview supplies live speed then.
+                    location.setRecording(snapshot.phase != RecordingPhase.PAUSED)
                 }
             }
         }
@@ -185,15 +196,18 @@ internal class LiveRecording(private val context: MotionAtlasApplication) {
             mirror?.cancel()
             mirror = null
             engine = null
-            mutableState.value = LiveRecordingState(snapshot = completed.copy(phase = phase))
+            val finishedId = state.value.requestedJourneyId.takeIf { phase != RecordingPhase.ERROR }
+            mutableState.value = LiveRecordingState(snapshot = completed.copy(phase = phase), finishedJourneyId = finishedId)
             location.setRecording(false)
             historyRevision.update { it + 1 }
         }
     }
 
-    suspend fun recentJourneys(): List<JourneyEntity> = accessHistory("journey list") {
-        it.recentClosed(JourneySource.LIVE, limit = 50)
-    }
+    suspend fun recentJourneys(mode: TransportMode?, sinceUtcMillis: Long, untilUtcMillis: Long, limit: Int): JourneyPage =
+        accessHistory("journey list") { dao ->
+            val journeys = dao.closedLive(mode?.id, sinceUtcMillis, untilUtcMillis, limit + 1)
+            JourneyPage(journeys.take(limit), journeys.size > limit)
+        }
 
     suspend fun recentRoutes(mode: TransportMode?, sinceUtcMillis: Long, untilUtcMillis: Long): AtlasRoutes = accessHistory("Atlas routes") { dao ->
         val journeys = dao.recentMapped(mode?.id, sinceUtcMillis, untilUtcMillis, ATLAS_ROUTE_LIMIT + 1)

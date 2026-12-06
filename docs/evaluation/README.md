@@ -108,6 +108,12 @@ On December 5, 2026, Debug, the Android test APK and unsigned Release built succ
 - **OnePlus update.** Both APKs were updated in place on the OnePlus PLC110 (API 36), matched the local build hashes and passed all 19 Android tests. The visible journey counts matched before and after the upgrade. The previously saved Road walk reopened with 88 points and two segments, and Statistics loaded the existing live history. Device-side checks used read-only access to real journeys. Editing and deletion were exercised with synthetic data.
 - **Threads.** In emulator process 7597, debug traces showed statistics queries on `DefaultDispatcher-worker-1` (OS TID 7628) and `DefaultDispatcher-worker-2` (OS TID 7629). The replay test in the same run captured `motionatlas-acquisition` (OS TID 7715), `motionatlas-processing` (OS TID 7717) and `motionatlas-storage` (OS TID 7716) through `Process.myTid()`. The UI run recorded the edit on OS TID 7829 in process 7807. Single deletion and clearing ran on OS TID 8989 in process 8960. The history and recording paths used background threads separate from the activity main thread.
 
+## December 6 regression check
+
+On December 6, 2026, Debug revision `1a25034` built with the local AMap SDK. All 32 JVM tests passed. Lint reported zero errors and 13 warnings. The Debug and test APKs updated in place on the OnePlus PLC110 (Android 16, API 36). All 19 connected tests passed. The result XML reported zero failures and zero skipped tests.
+
+The synthetic Rail UI replay committed six points in two segments. In process 23765, it reported `motionatlas-acquisition` at OS TID 25009, `motionatlas-processing` at OS TID 25011 and `motionatlas-storage` at OS TID 25010. The separate Room reopen test in the same process reported a SQLite writer at OS TID 25043. See the [Rail field-trial protocol](../TEST_PLAN.md#rail-field-trial) for the planned live route.
+
 ## Reproducible run
 
 1. Record device model/API, build ID and type, fixture version, input rate, thresholds, batch settings, network and battery mode. Keep these consistent across compared runs.
@@ -122,3 +128,71 @@ On December 5, 2026, Debug, the Android test APK and unsigned Release built succ
 For each run retain the date, revision or build identifier, device/OS, fixture name and size, replay/field label, input rate, settings, worker IDs, counts, queue peaks, latency percentiles, persistence and frame timing where captured, result and any deviation. Link to redacted traces or exported summaries. Keep private recordings, precise coordinates and account data outside the project. Label every reported result with its method and scope.
 
 Sources for the tooling are in the [references](../REFERENCES.md#measurement-and-evaluation).
+
+## UI refinement verification
+
+On December 6, 2026, the final UI-refinement working tree passed the standard host checks and the complete connected suite on the OnePlus PLC110 running Android 16 (API 36). Both packages were updated in place; neither the app nor its test package was uninstalled, and app data was not cleared.
+
+```sh
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain
+./gradlew :app:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true --console=plain
+```
+
+Both commands finished with `BUILD SUCCESSFUL`. Result XML reported 39 JVM tests and 36 connected Android tests, with zero failures, errors or skipped tests. The connected suite included navigation and Back/recreation state, independent speed-unit preferences, gauge semantics, synthetic Rail replay, no-fix journey presentation, stale/rejected/provider-off auxiliary readings, and focused layout regressions.
+
+Rendered inspection covered Live, Atlas, Journeys empty state, Statistics empty state, Settings and Speed units in light and dark appearances at the phone's normal 1080 × 2378 size. Live, Atlas and Speed units were also inspected at 1.3× font scale with a temporary 720 × 2378 window. The review corrected clipped transport labels, a zero-width unit-label column, oversized navigation/filter text, auxiliary readings from invalid fixes, and Atlas map collapse under surrounding content. Final inspection showed complete Water, navigation and `km/h` labels, readable wrapped status copy, and a usable route-only Atlas map. The phone was restored to 1.0× font scale, its original resolution and dark mode.
+
+No real route screenshots or exact coordinates were retained. AMap-ready rendering, non-empty journey edit/delete visuals, and physical-GPS above-scale behavior were not re-inspected in this pass; existing automated and earlier device evidence remains separately recorded above. No new thread trace was collected for this UI-only run.
+
+### Independent UI review
+
+On December 6, 2026, a fresh Debug and test APK build of the UI-refinement working tree passed all 39 JVM tests. Lint reported zero errors and 28 warnings. All 36 connected tests passed after an in-place update on the OnePlus PLC110 (Android 16, API 36).
+
+- **Threads.** The synthetic Rail replay in process 22213 logged `motionatlas-acquisition` at OS TID 22959, `motionatlas-processing` at OS TID 22961 and `motionatlas-storage` at OS TID 22960. The Room reopen test in the same process logged a SQLite writer at OS TID 22995.
+- **Recording and readback.** An isolated Android 17 (API 37) arm64 emulator with synthetic GPS fixes recorded Rail, paused and resumed, then saved. The detail page reopened after a process restart and the route-only map retained two separate segments.
+- **Display findings.** Selecting mph for Walk left the displayed unit at km/h until the Speed units page was reopened. A saved journey with one accepted fix and zero observed nanoseconds showed `0 m` on Live and in the history row. Its detail showed `Unavailable`. The Live GPS badge also stayed in the waiting state after approximate coordinates became available from a synthetic network fix.
+- **Test isolation.** `emptyJourneysCanGoToLive` failed when rerun on the emulator after a synthetic journey was saved. The test uses the application's live history and expects it to be empty.
+
+### UI review fixes
+
+On December 6, 2026, the Debug build and all 39 JVM tests passed. Lint reported zero errors and 28 warnings. All 39 connected tests passed both on the Android 17 emulator with saved synthetic journeys and on the OnePlus PLC110 (Android 16, API 36) after an in-place update.
+
+- **Display behavior.** The selected speed unit updates immediately and the test run confirmed that it survived an emulator process restart. A synthetic one-fix journey showed `Unavailable` for distance on Live, in history and in the reopened detail. An instrumented fixture verified that an observed zero still displays as `0 m`.
+- **Location, accessibility and test isolation.** Instrumented checks covered approximate location before a fix, after a valid fix and after it expired. Gauge semantics include the reading, unit, range and any unavailable or above-scale status. The empty-history test ran with an isolated fixture on both targets.
+- **Threads.** The OnePlus synthetic Rail replay in process 26674 reported `motionatlas-acquisition` at OS TID 27295, `motionatlas-processing` at OS TID 27297 and `motionatlas-storage` at OS TID 27296. The Room reopen test in that process reported a SQLite writer at OS TID 27375.
+
+## Usability revisions
+
+On December 6, 2026, the working tree implementing [ADR 0006](../adr/0006-ui-usability-revisions.md) built in Debug with the local AMap SDK. All 45 JVM tests passed, including new distance, pace, course and calendar-year checks. Debug lint reported zero errors and 20 warnings. None of the warnings came from the changed code: they cover unused template colors, a redundant label and dependency-version notices. All 42 connected tests passed on a temporary Android 17 (API 37) arm64 emulator. The physical phone was not attached, so this pass has no OnePlus run.
+
+```sh
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:lintDebug --console=plain
+./gradlew :app:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true --console=plain
+```
+
+- **Automated coverage.** New connected checks cover side-by-side recording controls at phone width, a 300 km journey shown as `300 km`, **Show older journeys**, clearing filters from an empty result, Live selection surviving recreation, and course/altitude placeholders. The navigation and Settings tests were updated for the pinned Start button and the longer Settings page.
+- **Synthetic GPS walk-through.** Emulator `geo fix` input recorded a Rail · Metro journey. Live showed average and top speed with no coordinates. While paused, speed, GPS quality and course stayed visible from the preview listener, with the "not counted" note. The notification read `Paused · 0:00:25 · 250 m`. In-app Stop and the notification's Stop both opened the confirmation. **Keep recording** preserved the session, and confirming saved it. The saved card opened the journey detail, and Back returned to Live. Opening the route from Atlas and pressing Back returned to Atlas. Journeys grouped the trip under Today, and Statistics showed total time and longest journey.
+- **Not verified in this pass.** The AMap-rendered basemap, map-drag behavior on a real device, mph and knot distances on screen (covered by JVM tests only), large-font rendering of the new screens, dark appearance, and lock-screen notification behavior on the OnePlus. No new thread trace was collected. Recording ownership and the worker threads are unchanged.
+
+### Visual follow-up
+
+On December 6, 2026, the owner reviewed the revised UI and asked for four changes, recorded in [ADR 0006](../adr/0006-ui-usability-revisions.md#follow-up-after-visual-review): one row of transport modes, the half-scale gauge label at its tick, a gear Settings icon, and an Appearance preference. The Debug build, all 46 JVM tests and lint (zero errors, 20 warnings, none from the changed files) passed. All 44 connected tests passed on the temporary Android 17 (API 37) arm64 emulator. The physical phone was not attached.
+
+- **Automated coverage.** New checks confirm that the four mode tiles share one row at phone width and that **Dark** and **Light** override the device theme, including status bar icon contrast. A JVM test covers how each appearance resolves against the system setting.
+- **Visual check.** On the emulator with synthetic fixes, the four modes fit one row at font scales 1.0 and 1.3 and fell back to a 2 × 2 grid at 2.0. The half-scale label sat under the top tick, and the speed reading sat inside the arc. At 2.0 the reading moved below the arc as designed. Choosing **Dark** in Settings switched the app and its status bar while the device stayed in light mode.
+- **Not verified in this pass.** The OnePlus phone, the AMap basemap in dark appearance, and the remaining screens at 2.0 font scale.
+
+### Carbon dark appearance and status line
+
+On December 6, 2026, the dark scheme moved to neutral carbon greys with a blue accent, and the Live session and GPS badges moved onto one line (see [ADR 0006](../adr/0006-ui-usability-revisions.md#follow-up-after-visual-review)). The Debug build, all 46 JVM tests and lint (zero errors, 20 warnings, none from the changed files) passed. All 45 connected tests passed on the temporary Android 17 emulator, including a new check that the two badges share a line. The physical phone was not attached.
+
+- **Visual check.** Screenshots in dark appearance showed Live, Settings and Statistics on neutral black with blue for the Start button, selected tile, navigation indicator and summary panel. Light appearance was unchanged. Computed contrast for text and badge pairs ranged from 6.4:1 to 17:1. The quiet outline against the surface measured 3.6:1.
+- **Not verified in this pass.** The OnePlus phone, and the AMap basemap and route-only map in the new dark scheme.
+
+### OnePlus verification and review
+
+On December 6, 2026, the final candidate built in Debug and passed all 46 JVM tests. Lint reported zero errors and 20 warnings. All 46 connected tests passed on the OnePlus PLC110 (Android 16, API 36) after an in-place update. The installed APK SHA-256 prefixes matched the local builds (`93b3c37e7a2b` for the app and `940e98d82a15` for the test package).
+
+- **Review fixes.** The Statistics summary uses only subtypes that contribute a measured distance to choose the display unit. A regression on the phone verified that a walking result uses miles with an mph preference and that adding a measured car journey with a different unit falls back to kilometres. Compact GPS status labels keep both Live badges on one line at the phone's normal font size, including when location permission is absent. The appearance and transport selection tests restore their prior preferences.
+- **Rendered checks.** In Light and Dark on the phone, all four transport tiles shared one row, both status badges stayed together, the middle gauge label aligned with its tick and Start remained visible. The Journeys **This year** and Statistics **Past 7 days** filters applied and cleared. Atlas reported **AMap 3D** with an empty route list. Speed units opened and returned to Settings. The manual pass restored its starting appearance.
+- **Threads.** The synthetic Rail UI replay in process 31720 reported `motionatlas-acquisition` at OS TID 32369, `motionatlas-processing` at OS TID 32372 and `motionatlas-storage` at OS TID 32370. The Room reopen test in that process reported a SQLite writer at OS TID 32479.

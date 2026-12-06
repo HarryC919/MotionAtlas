@@ -5,5 +5,15 @@
     <string name="tab_journeys">Journeys</string>
     <string name="tab_statistics">Statistics</string>
     <string name="settings">Settings</string>
+    <string name="speed_units">Speed units</string>
+    <string name="appearance">Appearance</string>
+    <string name="appearance_summary">System follows your phone\'s light or dark setting.</string>
+    <string name="appearance_system">System</string>
+    <string name="appearance_light">Light</string>
+    <string name="appearance_dark">Dark</string>
+    <string name="speed_units_summary">Choose a unit for each transport subtype. Distances follow the same system.</string>
+    <string name="speed_units_distance_note">Distances follow the speed unit: km/h and m/s use kilometres, mph uses miles, and kn uses nautical miles.</string>
+    <string name="speed_units_all">All: %1$s</string>
+    <string name="speed_units_mixed">Mixed</string>
     <string name="back">Back</string>
 </resources>

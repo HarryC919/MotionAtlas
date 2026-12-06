@@ -1,6 +1,7 @@
 package com.android.motionatlas.data
 
-internal const val ATLAS_ROUTE_LIMIT = 8
+internal const val ATLAS_ROUTE_LIMIT = 40
+internal const val JOURNEY_PAGE_SIZE = 50
 internal const val ATLAS_POINT_LIMIT = 256
 internal const val DETAIL_POINT_LIMIT = 1_024
 
@@ -9,6 +10,8 @@ internal data class JourneyRoute(val journey: JourneyEntity, val points: List<Tr
 }
 
 internal data class AtlasRoutes(val routes: List<JourneyRoute>, val hasMore: Boolean)
+
+internal data class JourneyPage(val journeys: List<JourneyEntity>, val hasMore: Boolean)
 
 internal fun JourneyDao.route(journey: JourneyEntity, pointLimit: Int): JourneyRoute {
     val total = journey.acceptedPoints

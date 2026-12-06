@@ -10,14 +10,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,18 +29,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.android.motionatlas.R
 import com.android.motionatlas.data.JourneyModeTotals
 import com.android.motionatlas.domain.TransportMode
 import com.android.motionatlas.tracking.LiveRecording
+import com.android.motionatlas.ui.theme.LocalDarkTheme
 
 @Composable
-internal fun StatisticsScreen(live: LiveRecording) {
+internal fun StatisticsScreen(
+    live: LiveRecording,
+    speedUnitPreferences: SpeedUnitPreferences,
+    onGoLive: () -> Unit = {},
+) {
+    val unitOverrides by speedUnitPreferences.units.collectAsState()
     var mode by rememberSaveable { mutableStateOf<TransportMode?>(null) }
     var period by rememberSaveable { mutableStateOf(JourneyPeriod.ALL) }
     var retry by remember { mutableIntStateOf(0) }
@@ -51,6 +58,8 @@ internal fun StatisticsScreen(live: LiveRecording) {
     val ordered = remember(totals) {
         totals.sortedBy { row -> TransportMode.entries.indexOfFirst { it.id == row.modeId }.let { if (it < 0) Int.MAX_VALUE else it } }
     }
+    val summaryUnit = speedUnitPreferences.statisticsDistanceUnit(totals, unitOverrides)
+    val filtered = mode != null || period != JourneyPeriod.ALL
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -59,85 +68,137 @@ internal fun StatisticsScreen(live: LiveRecording) {
     ) {
         item { JourneyFilters(mode, period, onMode = { mode = it }, onPeriod = { period = it }) }
         when {
-            result == null -> item { Text(stringResource(R.string.statistics_loading)) }
+            result == null -> item { StateMessage(stringResource(R.string.statistics_loading), icon = AppIcons.statistics) }
             result.isFailure -> item {
-                Column {
-                    Text(stringResource(R.string.statistics_load_failed))
-                    TextButton(onClick = { retry++ }) { Text(stringResource(R.string.history_retry)) }
-                }
+                StateMessage(
+                    title = stringResource(R.string.statistics_load_failed),
+                    icon = AppIcons.warning,
+                    actionLabel = stringResource(R.string.history_retry),
+                    onAction = { retry++ },
+                )
             }
-            totals.isEmpty() -> item { Text(stringResource(R.string.statistics_empty)) }
+            totals.isEmpty() && filtered -> item {
+                StateMessage(
+                    title = stringResource(R.string.statistics_empty),
+                    icon = AppIcons.statistics,
+                    actionLabel = stringResource(R.string.history_clear_filters),
+                    onAction = {
+                        mode = null
+                        period = JourneyPeriod.ALL
+                    },
+                )
+            }
+            totals.isEmpty() -> item {
+                StateMessage(
+                    title = stringResource(R.string.statistics_empty_all),
+                    body = stringResource(R.string.journeys_empty_body),
+                    icon = AppIcons.statistics,
+                    actionLabel = stringResource(R.string.journeys_go_live),
+                    onAction = onGoLive,
+                )
+            }
             else -> {
-                item { StatisticsSummary(totals) }
+                item { StatisticsSummary(totals, summaryUnit) }
                 if (selectedMode == null) {
-                    item {
-                        Text(
-                            text = stringResource(R.string.statistics_by_mode),
-                            modifier = Modifier.semantics { heading() },
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
+                    item { SectionHeader(stringResource(R.string.statistics_by_mode)) }
                     val largestDistance = totals.maxOf { it.measuredDistanceMeters ?: 0.0 }
-                    items(ordered, key = { it.modeId }) { ModeSummary(it, largestDistance) }
+                    items(ordered, key = { it.modeId }) { row ->
+                        val rowUnit = speedUnitPreferences.statisticsDistanceUnit(listOf(row), unitOverrides)
+                        ModeSummary(row, largestDistance, rowUnit)
+                    }
                 }
             }
         }
     }
 }
 
+internal fun SpeedUnitPreferences.statisticsDistanceUnit(
+    totals: Iterable<JourneyModeTotals>,
+    overrides: Map<String, SpeedUnit>,
+): DistanceUnit = commonDistanceUnit(
+    totals.flatMap { row ->
+        val mode = transportModeOf(row.modeId)
+        row.measuredSubtypeIds?.split(',').orEmpty().map { subtypeId ->
+            if (mode == null) SpeedUnit.KMH else unitFor(mode, subtypeId, overrides)
+        }
+    },
+)
+
 @Composable
-private fun StatisticsSummary(totals: List<JourneyModeTotals>) {
+private fun StatisticsSummary(totals: List<JourneyModeTotals>, unit: DistanceUnit) {
     val available = totals.mapNotNull { it.measuredDistanceMeters }
     val measured = available.takeIf { it.isNotEmpty() }?.sum()
     val journeys = totals.sumOf { it.journeyCount }
     val incomplete = totals.sumOf { it.incompleteCount }
-    OutlinedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.statistics_distance), style = MaterialTheme.typography.labelLarge)
-            Text(statisticsDistance(measured), style = MaterialTheme.typography.headlineLarge)
-            Text(journeyCount(journeys), style = MaterialTheme.typography.bodyLarge)
-            if (incomplete > 0) {
+    val time = totals.sumOf { it.recordedDurationNanos }
+    val longest = totals.mapNotNull { it.longestDistanceMeters }.maxOrNull()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(
+            Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.statistics_distance), style = MaterialTheme.typography.labelLarge)
                 Text(
-                    pluralStringResource(R.plurals.statistics_incomplete, pluralQuantity(incomplete), incomplete),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    statisticsDistance(measured, unit),
+                    modifier = Modifier.testTag("statistics_total_distance"),
+                    style = MaterialTheme.typography.headlineLarge,
                 )
+                Text(journeyCount(journeys), style = MaterialTheme.typography.bodyLarge)
+                if (incomplete > 0) {
+                    Text(
+                        pluralStringResource(R.plurals.statistics_incomplete, pluralQuantity(incomplete), incomplete),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MetricPanel(stringResource(R.string.statistics_total_time), durationLabel(time), Modifier.weight(1f))
+            MetricPanel(stringResource(R.string.statistics_longest), statisticsDistance(longest, unit), Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun ModeSummary(totals: JourneyModeTotals, largestDistance: Double) {
-    val mode = TransportMode.entries.firstOrNull { it.id == totals.modeId }
+private fun ModeSummary(totals: JourneyModeTotals, largestDistance: Double, unit: DistanceUnit) {
+    val mode = transportModeOf(totals.modeId)
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Icon(
+                mode?.icon() ?: AppIcons.statistics,
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+                tint = routeColor(totals.modeId, LocalDarkTheme.current),
+            )
             Column(Modifier.weight(1f)) {
                 Text(mode?.let { stringResource(it.label) } ?: totals.modeId, style = MaterialTheme.typography.titleSmall)
-                Text(journeyCount(totals.journeyCount), style = MaterialTheme.typography.bodySmall)
+                Text(
+                    listOf(journeyCount(totals.journeyCount), durationLabel(totals.recordedDurationNanos)).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
-            Text(statisticsDistance(totals.measuredDistanceMeters), style = MaterialTheme.typography.bodyMedium)
+            Text(statisticsDistance(totals.measuredDistanceMeters, unit), style = MaterialTheme.typography.bodyMedium)
         }
         val distance = totals.measuredDistanceMeters
         if (distance != null && largestDistance > 0.0) {
             Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
                 val share = (distance / largestDistance).toFloat().coerceIn(0f, 1f)
-                Box(Modifier.fillMaxWidth(share).height(5.dp).background(routeColor(totals.modeId)))
+                Box(Modifier.fillMaxWidth(share).height(5.dp).background(routeColor(totals.modeId, LocalDarkTheme.current)))
             }
         }
     }
 }
 
 @Composable
-private fun statisticsDistance(meters: Double?): String = when {
-    meters == null -> stringResource(R.string.statistics_distance_unavailable)
-    meters < 1_000 -> stringResource(R.string.statistics_meters, meters)
-    else -> stringResource(R.string.statistics_kilometers, meters / 1_000)
-}
+private fun statisticsDistance(meters: Double?, unit: DistanceUnit): String =
+    meters?.let { distanceText(it, unit) } ?: stringResource(R.string.statistics_distance_unavailable)
 
 @Composable
 private fun journeyCount(count: Long): String =

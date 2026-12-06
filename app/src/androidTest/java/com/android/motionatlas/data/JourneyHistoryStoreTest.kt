@@ -7,7 +7,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.android.motionatlas.domain.FIX_GAP_NANOS
 import com.android.motionatlas.domain.SegmentBoundary
+import com.android.motionatlas.domain.TransportMode
 import com.android.motionatlas.tracking.JourneySource
+import com.android.motionatlas.ui.DistanceUnit
+import com.android.motionatlas.ui.SpeedUnit
+import com.android.motionatlas.ui.SpeedUnitPreferences
+import com.android.motionatlas.ui.statisticsDistanceUnit
 import java.util.UUID
 import org.json.JSONObject
 import org.junit.After
@@ -101,6 +106,34 @@ class JourneyHistoryStoreTest {
         assertEquals(2L, remaining.journeyCount)
         assertEquals(246.0, requireNotNull(remaining.measuredDistanceMeters), 0.0)
         assertEquals(1L, remaining.incompleteCount)
+    }
+
+    @Test
+    fun statisticsDistanceUnitsFollowOnlySubtypesThatContributeDistance() {
+        val dao = database.journeys()
+        listOf(
+            journey("walk", start = 120),
+            journey("no-fix-bus", start = 150).copy(
+                subtypeId = "bus", acceptedPoints = 0, segmentCount = 0,
+                observedDurationNanos = 0, measuredDistanceMeters = null,
+            ),
+            journey("car", start = 220).copy(subtypeId = "car"),
+        ).forEach(dao::insert)
+
+        val preferenceName = "$databaseName-units"
+        val preferences = SpeedUnitPreferences(context, preferenceName)
+        try {
+            preferences.setUnit(TransportMode.ROAD, "walk", SpeedUnit.MPH)
+            fun unitUntil(end: Long): DistanceUnit {
+                val totals = dao.modeTotals(100, end, FIX_GAP_NANOS)
+                return preferences.statisticsDistanceUnit(totals, preferences.units.value)
+            }
+
+            assertEquals(DistanceUnit.MILE, unitUntil(200))
+            assertEquals(DistanceUnit.KILOMETER, unitUntil(300))
+        } finally {
+            context.deleteSharedPreferences(preferenceName)
+        }
     }
 
     @Test

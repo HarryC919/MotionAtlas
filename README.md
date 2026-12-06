@@ -29,9 +29,9 @@ adb shell am start -n com.android.motionatlas/.MainActivity
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Build observations, test counts and device scope are recorded separately. [Foundation verification](docs/evaluation/FOUNDATION.md)
 
-In **Live**, choose a mode and subtype, grant precise location and tap **Start recording**. Pause, resume and stop from the app or from the recording notification when notifications are enabled. Approximate location can provide a preview when the platform network provider is available.
+In **Live**, choose a mode and subtype, grant precise location and tap **Start recording**. Pause and resume from the app or the recording notification. **Stop and save** opens a confirmation from either place. After the save finishes, tap **View journey** to open its details. Approximate location can provide a preview when the platform network provider is available.
 
-In **Journeys**, open a saved or interrupted recording to view its summary and track. Choose **Edit details** to update its name and notes. **Delete journey** asks for confirmation. **Settings → Delete all journeys** clears saved and interrupted live recordings after confirmation while recording is idle. **Statistics** shows measured distance, journey count and a mode breakdown for all dates, the past 7 days or the past 30 days.
+In **Journeys**, filter by mode or date and tap **Show older journeys** when more results are available. Open a saved or interrupted recording to view its summary and track. Choose **Edit details** to update its name and notes. **Delete journey** asks for confirmation. **Settings → Delete all journeys** clears saved and interrupted live recordings after confirmation while recording is idle. **Statistics** shows measured distance, journey count, recorded time and longest distance for all dates, the past 7 days, the past 30 days or this calendar year.
 
 In the Debug build, open **Settings → Replay a journey** and select a mode. The screen runs the checked-in synthetic route and displays its measured summary, worker thread IDs and queue counts. The Debug Room database retains the route and its summary. Reopen the replay screen to see the latest simulations under **Replay history**. [Replay evidence](docs/evaluation/README.md)
 
@@ -45,7 +45,7 @@ Atlas shows recent recorded routes by mode and date. Tap a route on the map or i
 
 1. Download the official all-in-one Android SDK containing full 3D Map 11.3.300 and place it at `tmp/AMap_Android_SDK_All.zip`. To use a copy elsewhere, pass `-PamapSdkZip=/absolute/path/to/AMap_Android_SDK_All.zip` to Gradle. [AMap SDK downloads](https://lbs.amap.com/api/android-sdk/download)
 2. Add `AMAP_API_KEY=<your Android SDK key>` to the repository-root `.env`. Bind the key to `com.android.motionatlas` and the SHA-1 of the APK's signing certificate. Run `./gradlew :app:signingReport` to find the debug SHA-1. [AMap key binding](https://lbs.amap.com/faq/android/map-sdk/create-project/43260)
-3. Rebuild on an ARM Android device, open **Atlas**, choose **Use AMap** and review the privacy disclosure. **Turn off AMap** returns to the route-only view. A route-only view is also available while the basemap loads or is unavailable.
+3. Rebuild on an ARM Android device, open **Atlas**, choose **Use AMap** and review the privacy disclosure. To switch back to the route-only view, turn off **AMap basemap** in **Settings → Map**. Routes also display without a basemap while it loads or is unavailable.
 
 The project builds with route-only display when the SDK ZIP or key is absent. Build without the SDK archive for x86 and x86_64 emulators. Both the local ZIP and `.env` are ignored by Git. An APK built with the key contains it in its packaged manifest.
 

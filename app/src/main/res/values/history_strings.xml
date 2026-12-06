@@ -5,6 +5,8 @@
     <string name="journey_edit_title">Edit journey</string>
     <string name="journey_name_field">Name</string>
     <string name="journey_notes">Notes</string>
+    <string name="journey_details">Journey details</string>
+    <string name="journey_no_fixes_detail">Distance, observed duration, and top speed are unavailable.</string>
     <string name="journey_save_details">Save changes</string>
     <string name="journey_saving_details">Saving changes…</string>
     <string name="journey_edit_failed">Changes could not be saved. Try again.</string>
@@ -14,6 +16,8 @@
     <string name="journey_delete_confirm">Delete</string>
     <string name="journey_deleting">Deleting…</string>
     <string name="journey_delete_failed">The journey could not be deleted. Try again.</string>
+    <string name="settings_display">Display</string>
+    <string name="settings_developer">Developer</string>
     <string name="settings_history">Journey storage</string>
     <string name="settings_history_storage">Journey history and notes are stored on this device.</string>
     <string name="history_clear">Delete all journeys</string>
@@ -28,8 +32,6 @@
     <string name="statistics_distance">Measured distance</string>
     <string name="statistics_distance_unavailable">Unavailable</string>
     <string name="statistics_by_mode">By transport mode</string>
-    <string name="statistics_meters">%1$.1f m</string>
-    <string name="statistics_kilometers">%1$.2f km</string>
     <plurals name="statistics_journey_count">
         <item quantity="one">%1$d journey</item>
         <item quantity="other">%1$d journeys</item>
@@ -38,4 +40,25 @@
         <item quantity="one">GPS coverage was incomplete on %1$d journey.</item>
         <item quantity="other">GPS coverage was incomplete on %1$d journeys.</item>
     </plurals>
+    <string name="journey_page_title">Journey</string>
+    <string name="journeys_show_more">Show older journeys</string>
+    <string name="journeys_no_match">No journeys match these filters.</string>
+    <string name="history_clear_filters">Clear filters</string>
+    <string name="date_today">Today</string>
+    <string name="date_yesterday">Yesterday</string>
+    <string name="statistics_empty_all">No saved journeys yet</string>
+    <string name="statistics_total_time">Total time</string>
+    <string name="statistics_longest">Longest journey</string>
+    <string name="settings_map">Map</string>
+    <string name="settings_amap">AMap basemap</string>
+    <string name="settings_amap_on">On. Map tiles load from AMap when you view a route.</string>
+    <string name="settings_amap_off">Off. Routes are drawn on this device without a basemap.</string>
+    <string name="settings_amap_unconfigured">Not set up in this build. Routes are drawn without a basemap.</string>
+    <string name="settings_permissions">Permissions</string>
+    <string name="settings_permissions_title">Location and notifications</string>
+    <string name="settings_permissions_summary">Review or change what MotionAtlas may access in Android settings.</string>
+    <string name="settings_about">About</string>
+    <string name="settings_about_version">%1$s %2$s</string>
+    <string name="settings_about_privacy">Journeys stay on this device. There is no account or cloud sync. Location is used only while Live is open or a journey is recording.</string>
+    <string name="settings_about_disclaimer">Readings are GPS estimates. MotionAtlas is not a navigation or certified speed instrument. Do not use it while driving.</string>
 </resources>
