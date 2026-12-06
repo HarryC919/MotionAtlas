@@ -109,6 +109,7 @@ internal class LiveLocation(private val context: Context, scope: CoroutineScope)
                 SystemClock::elapsedRealtimeNanos,
                 System::currentTimeMillis,
                 Process::myTid,
+                AndroidWorkerTracer,
             )
         } catch (failure: Exception) {
             acquisition?.close()

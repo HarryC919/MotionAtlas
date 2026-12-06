@@ -1,5 +1,6 @@
 package com.android.motionatlas.tracking
 
+import com.android.motionatlas.domain.FixRejection
 import com.android.motionatlas.domain.JourneyMetrics
 import com.android.motionatlas.domain.LocationSample
 import com.android.motionatlas.domain.TrackPoint
@@ -12,6 +13,21 @@ internal const val STORAGE_THREAD = "motionatlas-storage"
 
 internal interface AcquisitionThread : AutoCloseable {
     fun post(task: Runnable)
+}
+
+/** Platform-neutral section tracer for worker execution; no-op on host JVM tests. */
+internal interface WorkerTracer {
+    fun <T> section(name: String, block: () -> T): T
+}
+
+internal object NoOpWorkerTracer : WorkerTracer {
+    override fun <T> section(name: String, block: () -> T): T = block()
+}
+
+/** Optional per-event latency hook for reproducible evaluation runs. */
+internal interface RecordingLatencyListener {
+    fun onFixHandoff(handoffNanos: Long) = Unit
+    fun onBatchCommit(batchSize: Int, commitNanos: Long) = Unit
 }
 
 /** Registration, callbacks and removal run on the acquisition thread. Failed removal may be retried. */
@@ -76,6 +92,7 @@ internal data class RecordingDiagnostics(
     val dequeuedFixes: Long = 0,
     val staleFixes: Long = 0,
     val invalidFixes: Long = 0,
+    val rejectionCounts: Map<FixRejection, Long> = emptyMap(),
     val acquisitionDrops: Long = 0,
     val storageBackpressureDrops: Long = 0,
     val committedPoints: Long = 0,

@@ -2,14 +2,17 @@ package com.android.motionatlas.ui
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.motionatlas.data.JourneyEntity
 import com.android.motionatlas.data.JourneyRoute
 import com.android.motionatlas.data.JourneyStatus
+import com.android.motionatlas.data.ProfileSample
 import com.android.motionatlas.domain.TransportMode
 import com.android.motionatlas.map.MapConsent
 import com.android.motionatlas.tracking.JourneySource
@@ -44,6 +47,37 @@ class JourneyDetailTest {
         compose.onNodeWithTag("journey_metric_top_speed").assertTextEquals("Unavailable")
         compose.onNodeWithText("0 m").assertDoesNotExist()
         compose.onNodeWithText("0 km/h").assertDoesNotExist()
+        compose.onNodeWithTag("journey_export_gpx").assertDoesNotExist()
+    }
+
+    @Test
+    fun profileChartsRespectUnitsAndExportButtonsAppearForRecordedTracks() {
+        val samples = listOf(
+            ProfileSample(1, 0L, 10.0, 40.0),
+            ProfileSample(1, 2_000_000_000L, 80.0, 52.0),
+            ProfileSample(2, 10_000_000_000L, 85.0, 48.0),
+        )
+        renderDetail(
+            journey("rail", "high_speed_rail").copy(
+                acceptedPoints = 3,
+                segmentCount = 2,
+                observedDurationNanos = 2_000_000_000,
+                measuredDistanceMeters = 1_500.0,
+                maxSpeedMetersPerSecond = 85.0,
+            ),
+            profile = samples,
+        )
+
+        compose.onNodeWithTag("journey_speed_chart").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Peak 306 km/h").assertExists()
+        compose.onNodeWithTag("journey_altitude_chart").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("40–52 m").assertExists()
+        compose.onNodeWithTag("journey_export_gpx").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("journey_export_csv").performScrollTo().assertIsDisplayed()
+
+        compose.runOnUiThread { preferences.setUnit(TransportMode.RAIL, "high_speed_rail", SpeedUnit.MPH) }
+        compose.onNodeWithText("Peak 190 mph").assertExists()
+        compose.onNodeWithText("131–171 ft").assertExists()
     }
 
     @Test
@@ -63,16 +97,18 @@ class JourneyDetailTest {
         compose.onNodeWithTag("journey_metric_top_speed").assertTextEquals("22.4 mph")
     }
 
-    private fun renderDetail(journey: JourneyEntity) {
+    private fun renderDetail(journey: JourneyEntity, profile: List<ProfileSample> = emptyList()) {
         compose.setContent {
             MotionAtlasTheme {
                 JourneyDetail(
-                    route = JourneyRoute(journey, emptyList()),
+                    route = JourneyRoute(journey, emptyList(), profile),
                     dateFormat = DateFormat.getDateTimeInstance(),
                     mapConsent = MapConsent(enabled = false, setEnabled = {}),
                     speedUnitPreferences = preferences,
                     onEdit = {},
                     onDelete = {},
+                    onExportGpx = {},
+                    onExportCsv = {},
                 )
             }
         }

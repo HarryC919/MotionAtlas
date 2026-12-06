@@ -27,6 +27,7 @@ internal data class StoreAcknowledgement(
 internal class StorageWorker(
     private val store: JourneyStore,
     private val osThreadId: () -> Int?,
+    private val tracer: WorkerTracer = NoOpWorkerTracer,
     private val acknowledge: (StoreAcknowledgement) -> Unit,
 ) : AutoCloseable {
     private val requests = ArrayBlockingQueue<Request>(MAX_STORAGE_OPERATIONS)
@@ -51,9 +52,9 @@ internal class StorageWorker(
             } else {
                 try {
                     when (operation) {
-                        is StoreOperation.Open -> store.open(operation.header)
-                        is StoreOperation.Append -> store.append(operation.journeyId, operation.batch)
-                        is StoreOperation.Finish -> store.finish(operation.journeyId, operation.commit)
+                        is StoreOperation.Open -> tracer.section("MA:storeOpen") { store.open(operation.header) }
+                        is StoreOperation.Append -> tracer.section("MA:storeAppend") { store.append(operation.journeyId, operation.batch) }
+                        is StoreOperation.Finish -> tracer.section("MA:storeFinish") { store.finish(operation.journeyId, operation.commit) }
                     }
                     failedJourneyId = null
                     StoreOutcome.COMMITTED

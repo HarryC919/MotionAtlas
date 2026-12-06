@@ -61,4 +61,24 @@
     <string name="settings_about_version">%1$s %2$s</string>
     <string name="settings_about_privacy">Journeys stay on this device. There is no account or cloud sync. Location is used only while Live is open or a journey is recording.</string>
     <string name="settings_about_disclaimer">Readings are GPS estimates. MotionAtlas is not a navigation or certified speed instrument. Do not use it while driving.</string>
+    <string name="chart_speed_title">Speed profile</string>
+    <string name="chart_speed_peak">Peak %1$s %2$s</string>
+    <plurals name="chart_speed_accessibility">
+        <item quantity="one">Speed profile, peak %1$s %2$s across %3$d continuous segment</item>
+        <item quantity="other">Speed profile, peak %1$s %2$s across %3$d continuous segments</item>
+    </plurals>
+    <string name="chart_altitude_title">GPS altitude profile (WGS84)</string>
+    <string name="chart_altitude_range">%1$s–%2$s %3$s</string>
+    <plurals name="chart_altitude_accessibility">
+        <item quantity="one">GPS altitude profile from %1$s to %2$s %3$s across %4$d continuous segment</item>
+        <item quantity="other">GPS altitude profile from %1$s to %2$s %3$s across %4$d continuous segments</item>
+    </plurals>
+    <string name="chart_gaps_note">Gaps mark pauses or missing GPS readings.</string>
+    <string name="journey_export">Export track</string>
+    <string name="journey_export_gpx">Export GPX</string>
+    <string name="journey_export_csv">Export CSV</string>
+    <string name="journey_exporting">Exporting…</string>
+    <string name="journey_exported_gpx">Exported GPX track.</string>
+    <string name="journey_exported_csv">Exported CSV track.</string>
+    <string name="journey_export_failed">Track could not be exported. Try again.</string>
 </resources>

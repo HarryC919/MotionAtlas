@@ -28,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class RecordingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -113,6 +114,7 @@ class RecordingService : Service() {
             }
             watchPermission.cancel()
             reportOutcome(terminal)
+            withContext(Dispatchers.IO) { LiveDiagnosticsRecorder.record(this@RecordingService, terminal) }
             finishService()
         }
     }
@@ -205,12 +207,18 @@ class RecordingService : Service() {
         val diagnostics = snapshot.diagnostics
         val threads = listOfNotNull(diagnostics.acquisitionThread, diagnostics.processingThread, diagnostics.storageThread)
         val workers = threads.joinToString { "${it.name} (TID ${it.osThreadId})" }
+        val rejections = diagnostics.rejectionCounts.entries
+            .sortedBy { it.key.ordinal }
+            .joinToString(",") { "${it.key.name}:${it.value}" }
+            .ifEmpty { "none" }
         Log.i(
             "MotionAtlasLive",
             "${snapshot.phase} points=${diagnostics.committedPoints} segments=${snapshot.metrics?.segmentCount} " +
                 "callbacks=${diagnostics.callbacks} processed=${diagnostics.dequeuedFixes} invalid=${diagnostics.invalidFixes} " +
-                "acquisitionDrops=${diagnostics.acquisitionDrops} storageDrops=${diagnostics.storageBackpressureDrops} " +
-                "sampleQueuePeak=${diagnostics.sampleQueueHighWater} storageQueuePeak=${diagnostics.storageOutstandingHighWater} $workers",
+                "rejections=$rejections acquisitionDrops=${diagnostics.acquisitionDrops} " +
+                "storageDrops=${diagnostics.storageBackpressureDrops} " +
+                "sampleQueuePeak=${diagnostics.sampleQueueHighWater} storageQueuePeak=${diagnostics.storageOutstandingHighWater} " +
+                "maxHandoffMs=${diagnostics.maxHandoffNanos / 1_000_000.0} maxCommitMs=${diagnostics.maxBatchCommitNanos / 1_000_000.0} $workers",
         )
     }
 

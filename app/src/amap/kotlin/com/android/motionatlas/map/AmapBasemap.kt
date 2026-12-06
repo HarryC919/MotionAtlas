@@ -48,6 +48,7 @@ import kotlin.math.tan
 internal fun AmapBasemap(
     routes: List<MapRoute>,
     onRouteClick: ((String) -> Unit)?,
+    darkTheme: Boolean,
     onStatus: (BasemapStatus) -> Unit,
     modifier: Modifier,
 ) {
@@ -62,6 +63,7 @@ internal fun AmapBasemap(
                 check(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "armeabi-v7a" })
                 AmapSession.open(
                     context,
+                    darkTheme = darkTheme,
                     ready = { report(BasemapStatus.READY) },
                     unavailable = { report(BasemapStatus.UNAVAILABLE) },
                     onRouteClick = { selectRoute?.invoke(it) },
@@ -88,6 +90,9 @@ internal fun AmapBasemap(
             lifecycle.removeObserver(observer)
             open.pause()
         }
+    }
+    LaunchedEffect(open, darkTheme) {
+        open.setDarkTheme(darkTheme)
     }
     LaunchedEffect(open, routes) {
         val geometry = withContext(Dispatchers.Default) {
@@ -237,6 +242,11 @@ private class AmapSession private constructor(
         fixIcons.clear()
     }
 
+    fun setDarkTheme(darkTheme: Boolean) {
+        if (closed) return
+        mapCall({}) { map.mapType = if (darkTheme) AMap.MAP_TYPE_NIGHT else AMap.MAP_TYPE_NORMAL }
+    }
+
     fun drawRoutes(routes: List<AmapRoute>) {
         if (closed || geometry == routes) return
         geometry = routes
@@ -315,7 +325,13 @@ private class AmapSession private constructor(
     }
 
     companion object {
-        fun open(context: Context, ready: () -> Unit, unavailable: () -> Unit, onRouteClick: (String) -> Unit): AmapSession {
+        fun open(
+            context: Context,
+            darkTheme: Boolean,
+            ready: () -> Unit,
+            unavailable: () -> Unit,
+            onRouteClick: (String) -> Unit,
+        ): AmapSession {
             val app = context.applicationContext
             MapsInitializer.updatePrivacyShow(app, true, true)
             MapsInitializer.updatePrivacyAgree(app, true)
@@ -327,7 +343,9 @@ private class AmapSession private constructor(
             try {
                 view.onCreate(null)
                 mapTrace("Map view created")
-                val session = AmapSession(view, checkNotNull(view.map), ready, unavailable)
+                val map = checkNotNull(view.map)
+                map.mapType = if (darkTheme) AMap.MAP_TYPE_NIGHT else AMap.MAP_TYPE_NORMAL
+                val session = AmapSession(view, map, ready, unavailable)
                 session.installListeners(onRouteClick)
                 opened = true
                 return session

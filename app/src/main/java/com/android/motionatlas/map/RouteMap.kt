@@ -46,6 +46,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.android.motionatlas.BuildConfig
 import com.android.motionatlas.R
 import com.android.motionatlas.data.TrackCoordinate
+import com.android.motionatlas.ui.theme.LocalDarkTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -70,6 +71,7 @@ internal fun RouteMap(
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val darkTheme = LocalDarkTheme.current
     val configured = BuildConfig.AMAP_CONFIGURED
     val online = if (configured && consent.enabled) networkAvailable(context) else false
     var showConsent by rememberSaveable { mutableStateOf(false) }
@@ -92,6 +94,7 @@ internal fun RouteMap(
                 key(attempt) {
                     AmapBasemap(
                         routes, onRouteClick,
+                        darkTheme = darkTheme,
                         onStatus = { if (status != BasemapStatus.UNAVAILABLE) status = it },
                         modifier = Modifier.fillMaxSize(),
                     )

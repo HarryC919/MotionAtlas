@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 internal fun AmapBasemap(
     routes: List<MapRoute>,
     onRouteClick: ((String) -> Unit)?,
+    darkTheme: Boolean,
     onStatus: (BasemapStatus) -> Unit,
     modifier: Modifier,
 ) = Unit

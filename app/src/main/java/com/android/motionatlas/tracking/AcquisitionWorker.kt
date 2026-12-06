@@ -44,6 +44,7 @@ internal class AcquisitionWorker(
     private val offerFix: (AcquiredFix) -> Boolean,
     private val applied: (AcquisitionApplied) -> Unit,
     private val retiredFix: () -> Unit,
+    private val tracer: WorkerTracer = NoOpWorkerTracer,
 ) {
     private val desired = AtomicReference(AcquisitionRequest(0L, null))
     private val scheduled = AtomicBoolean()
@@ -70,7 +71,7 @@ internal class AcquisitionWorker(
         if (scheduled.compareAndSet(false, true)) thread.post(Runnable(::reconcile))
     }
 
-    private fun reconcile() {
+    private fun reconcile() = tracer.section("MA:reconcileSource") {
         val request = desired.get()
         val subscription = request.subscription
         var failure: UUID? = null
@@ -113,14 +114,16 @@ internal class AcquisitionWorker(
         var ordinal = 0L
         val closeable = source.subscribe { sample ->
             if (shuttingDown.get()) return@subscribe
-            token.counts.callbacks.incrementAndGet()
-            if (desired.get().subscription?.generation != token.generation) {
-                token.counts.retired.incrementAndGet()
-                retiredFix()
-                return@subscribe
+            tracer.section("MA:acquireFix") {
+                token.counts.callbacks.incrementAndGet()
+                if (desired.get().subscription?.generation != token.generation) {
+                    token.counts.retired.incrementAndGet()
+                    retiredFix()
+                    return@section
+                }
+                val fix = AcquiredFix(token.journeyId, token.generation, ++ordinal, System.nanoTime(), sample)
+                if (offerFix(fix)) token.counts.admitted.incrementAndGet() else token.counts.dropped.incrementAndGet()
             }
-            val fix = AcquiredFix(token.journeyId, token.generation, ++ordinal, System.nanoTime(), sample)
-            if (offerFix(fix)) token.counts.admitted.incrementAndGet() else token.counts.dropped.incrementAndGet()
         }
         return Registration(token, closeable)
     }

@@ -1,5 +1,6 @@
 package com.android.motionatlas.tracking
 
+import com.android.motionatlas.domain.FixRejection
 import com.android.motionatlas.domain.LocationSample
 import com.android.motionatlas.domain.SegmentBoundary
 import com.android.motionatlas.domain.TrackPoint
@@ -304,7 +305,44 @@ class RecordingEngineTest {
         assertNull(h.store.snapshot().commit)
     }
 
-    private class Harness : AutoCloseable {
+    @Test
+    fun diagnosticsReportRejectionReasonsAndLatencyHooks() {
+        val handoffs = mutableListOf<Long>()
+        val commits = mutableListOf<Pair<Int, Long>>()
+        val listener = object : RecordingLatencyListener {
+            override fun onFixHandoff(handoffNanos: Long) { handoffs.add(handoffNanos) }
+            override fun onBatchCommit(batchSize: Int, commitNanos: Long) { commits.add(batchSize to commitNanos) }
+        }
+        Harness(listener).use { h ->
+            val id = h.start()
+            h.advanceTo(1_000)
+            h.acquisition.call {
+                h.source.send(sample(100), -1)
+                h.source.send(sample(200).copy(horizontalAccuracyMeters = 40.0), -1)
+                h.source.send(sample(200), -1)
+                h.source.send(sample(200), -1)
+                h.source.send(sample(300).copy(latitudeDegrees = 5.0), -1)
+            }
+            h.await { it.diagnostics.dequeuedFixes == 5L }
+            assertEquals(Submission.QUEUED, h.engine.stop(id))
+            val saved = h.await { it.phase == RecordingPhase.SAVED }
+            assertEquals(2L, saved.metrics?.acceptedPoints)
+            assertEquals(3L, saved.diagnostics.invalidFixes)
+            assertEquals(
+                mapOf(
+                    FixRejection.NON_INCREASING_TIME to 1L,
+                    FixRejection.WEAK_ACCURACY to 1L,
+                    FixRejection.IMPLAUSIBLE_JUMP to 1L,
+                ),
+                saved.diagnostics.rejectionCounts,
+            )
+            assertEquals(5, handoffs.size)
+            assertEquals(1, commits.size)
+            assertEquals(2, commits.single().first)
+        }
+    }
+
+    private class Harness(latencyListener: RecordingLatencyListener? = null) : AutoCloseable {
         val acquisition = HostAcquisitionThread()
         val source = ManualSource()
         val store = TestStore()
@@ -312,7 +350,14 @@ class RecordingEngineTest {
         private val blockClock = AtomicReference<Gate?>()
         private val blockWallTime = AtomicReference<Gate?>()
         private val clockGates = mutableListOf<Gate>()
-        val engine = RecordingEngine(source, store, acquisition, ::readElapsed, ::readWallTime)
+        val engine = RecordingEngine(
+            source,
+            store,
+            acquisition,
+            ::readElapsed,
+            ::readWallTime,
+            latencyListener = latencyListener,
+        )
         var firstGeneration: Long? = null
             private set
 

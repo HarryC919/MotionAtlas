@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.Trace
 import com.android.motionatlas.domain.Altitude
 import com.android.motionatlas.domain.AltitudeDatum
 import com.android.motionatlas.domain.LocationSample
@@ -29,6 +30,17 @@ internal fun Context.locationAccess(): LocationAccess = when {
 
 internal fun Context.providerEnabled(provider: String): Boolean =
     getSystemService(LocationManager::class.java).isProviderEnabled(provider)
+
+internal object AndroidWorkerTracer : WorkerTracer {
+    override fun <T> section(name: String, block: () -> T): T {
+        Trace.beginSection(name)
+        return try {
+            block()
+        } finally {
+            Trace.endSection()
+        }
+    }
+}
 
 internal class HandlerAcquisitionThread : AcquisitionThread {
     private val thread = HandlerThread(ACQUISITION_THREAD).apply { start() }

@@ -8,14 +8,17 @@ import com.android.motionatlas.tracking.AcquisitionThread
 import com.android.motionatlas.tracking.JourneySource
 import com.android.motionatlas.tracking.JourneyStore
 import com.android.motionatlas.tracking.LocationSource
+import com.android.motionatlas.tracking.NoOpWorkerTracer
 import com.android.motionatlas.tracking.RecordingBatch
 import com.android.motionatlas.tracking.RecordingCommit
 import com.android.motionatlas.tracking.RecordingEngine
 import com.android.motionatlas.tracking.RecordingHeader
+import com.android.motionatlas.tracking.RecordingLatencyListener
 import com.android.motionatlas.tracking.RecordingPhase
 import com.android.motionatlas.tracking.RecordingSnapshot
 import com.android.motionatlas.tracking.RecordingSpec
 import com.android.motionatlas.tracking.Submission
+import com.android.motionatlas.tracking.WorkerTracer
 import java.time.Instant
 import java.util.Locale
 import java.util.UUID
@@ -87,6 +90,8 @@ internal suspend fun replayFixture(
     acquisition: AcquisitionThread,
     store: JourneyStore = ReplayStore(),
     osThreadId: () -> Int? = { null },
+    tracer: WorkerTracer = NoOpWorkerTracer,
+    latencyListener: RecordingLatencyListener? = null,
     observe: (RecordingSnapshot) -> Unit = {},
 ): RecordingSnapshot = coroutineScope {
     val elapsed = AtomicLong(fixture.steps.first().elapsedMillis)
@@ -98,6 +103,8 @@ internal suspend fun replayFixture(
         { MILLISECONDS.toNanos(elapsed.get()) },
         { fixture.utcBaseMillis + elapsed.get() },
         osThreadId,
+        tracer,
+        latencyListener,
     )
     val observer = launch { engine.state.collect(observe) }
     try {

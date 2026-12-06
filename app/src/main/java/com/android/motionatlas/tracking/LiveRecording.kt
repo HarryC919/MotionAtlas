@@ -3,6 +3,7 @@ package com.android.motionatlas.tracking
 import android.content.Context
 import android.content.Intent
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Process
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -15,8 +16,10 @@ import com.android.motionatlas.data.ATLAS_POINT_LIMIT
 import com.android.motionatlas.data.ATLAS_ROUTE_LIMIT
 import com.android.motionatlas.data.AtlasRoutes
 import com.android.motionatlas.data.DETAIL_POINT_LIMIT
+import com.android.motionatlas.data.ExportFormat
 import com.android.motionatlas.data.JourneyDao
 import com.android.motionatlas.data.JourneyEntity
+import com.android.motionatlas.data.JourneyExporter
 import com.android.motionatlas.data.JourneyModeTotals
 import com.android.motionatlas.data.JourneyPage
 import com.android.motionatlas.data.JourneyRoute
@@ -216,7 +219,7 @@ internal class LiveRecording(private val context: MotionAtlasApplication) {
 
     suspend fun journeyRoute(id: String): JourneyRoute? = accessHistory("journey detail") { dao ->
         val journey = dao.find(id)?.takeIf { it.source == JourneySource.LIVE && it.status != JourneyStatus.OPEN }
-        journey?.let { dao.route(it, DETAIL_POINT_LIMIT) }
+        journey?.let { dao.route(it, DETAIL_POINT_LIMIT, includeProfile = true) }
     }
 
     suspend fun journeyTotals(sinceUtcMillis: Long, untilUtcMillis: Long): List<JourneyModeTotals> =
@@ -231,6 +234,24 @@ internal class LiveRecording(private val context: MotionAtlasApplication) {
         changeHistory("delete journey") { it.deleteClosed(id, JourneySource.LIVE) } == 1
 
     suspend fun clearJourneys(): Boolean = changeHistory("clear history", JourneyDao::clearLiveHistory) != null
+
+    suspend fun exportJourney(id: String, format: ExportFormat, target: Uri): Boolean = accessHistory("export journey") { dao ->
+        val journey = dao.find(id)?.takeIf { it.source == JourneySource.LIVE && it.status != JourneyStatus.OPEN }
+            ?: return@accessHistory false
+        val stream = context.contentResolver.openOutputStream(target, "wt") ?: return@accessHistory false
+        stream.bufferedWriter(Charsets.UTF_8).use { writer ->
+            JourneyExporter.write(journey, format, writer) { emit ->
+                var cursor = 0L
+                while (true) {
+                    val page = dao.points(id, afterSequence = cursor, limit = EXPORT_PAGE_SIZE)
+                    if (page.isEmpty()) break
+                    emit(page)
+                    cursor = page.last().sequence
+                }
+            }
+        }
+        true
+    }
 
     private suspend fun changeHistory(operation: String, write: (JourneyDao) -> Int?): Int? =
         accessHistory(operation) { dao ->
@@ -257,6 +278,8 @@ internal class LiveRecording(private val context: MotionAtlasApplication) {
     }
 
     companion object {
+        private const val EXPORT_PAGE_SIZE = 500
+
         @MainThread
         fun get(context: Context): LiveRecording = (context.applicationContext as MotionAtlasApplication).liveRecording
     }

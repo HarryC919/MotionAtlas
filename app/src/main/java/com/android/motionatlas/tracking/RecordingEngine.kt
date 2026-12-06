@@ -1,5 +1,6 @@
 package com.android.motionatlas.tracking
 
+import com.android.motionatlas.domain.FixRejection
 import com.android.motionatlas.domain.FixResult
 import com.android.motionatlas.domain.JourneyAccumulator
 import com.android.motionatlas.domain.JourneyMetrics
@@ -7,6 +8,7 @@ import com.android.motionatlas.domain.LocationSample
 import com.android.motionatlas.domain.SegmentBoundary
 import com.android.motionatlas.domain.TrackPoint
 import java.util.Collections
+import java.util.EnumMap
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Semaphore
@@ -30,6 +32,8 @@ internal class RecordingEngine(
     private val elapsedRealtimeNanos: () -> Long,
     private val utcMillis: () -> Long,
     private val osThreadId: () -> Int? = { null },
+    private val tracer: WorkerTracer = NoOpWorkerTracer,
+    private val latencyListener: RecordingLatencyListener? = null,
 ) : AutoCloseable {
     private val mutableState = MutableStateFlow(RecordingSnapshot())
     val state = mutableState.asStateFlow()
@@ -48,9 +52,9 @@ internal class RecordingEngine(
     private val pendingSource = AtomicReference<AcquisitionApplied?>()
     private val retiredWakePending = AtomicBoolean()
     private val acquisition = AcquisitionWorker(
-        source, acquisitionThread, osThreadId, ::offerFix, ::sourceApplied, ::retiredFix,
+        source, acquisitionThread, osThreadId, ::offerFix, ::sourceApplied, ::retiredFix, tracer,
     )
-    private val storage = StorageWorker(store, osThreadId) { enqueue(Event.Stored(it)) }
+    private val storage = StorageWorker(store, osThreadId, tracer) { enqueue(Event.Stored(it)) }
 
     // Processing thread only.
     private var session: Session? = null
@@ -250,14 +254,16 @@ internal class RecordingEngine(
         }
     }
 
-    private fun record(fix: AcquiredFix) {
-        val active = session ?: return
-        if (fix.journeyId != active.header.id) return
+    private fun record(fix: AcquiredFix) = tracer.section("MA:processFix") {
+        val active = session ?: return@section
+        if (fix.journeyId != active.header.id) return@section
         active.dequeued++
-        active.maxHandoffNanos = maxOf(active.maxHandoffNanos, System.nanoTime() - fix.queuedAtNanos)
+        val handoffNanos = System.nanoTime() - fix.queuedAtNanos
+        active.maxHandoffNanos = maxOf(active.maxHandoffNanos, handoffNanos)
+        latencyListener?.onFixHandoff(handoffNanos)
         if (active.phase != RecordingPhase.RECORDING || fix.generation != active.generation) {
             active.stale++
-            return
+            return@section
         }
         val accumulator = checkNotNull(active.accumulator)
         val latest = active.latestFix
@@ -272,10 +278,13 @@ internal class RecordingEngine(
         if (active.flushRequested) {
             active.storageDrops++
             accumulator.breakContinuity(SegmentBoundary.STORAGE_BACKPRESSURE)
-            return
+            return@section
         }
         when (val result = accumulator.record(fix.sample)) {
-            is FixResult.Rejected -> active.invalid++
+            is FixResult.Rejected -> {
+                active.invalid++
+                active.rejectionCounts[result.reason] = (active.rejectionCounts[result.reason] ?: 0L) + 1L
+            }
             is FixResult.Accepted -> {
                 active.latestPoint = result.point
                 if (active.points.isEmpty()) active.firstPointQueuedAt = System.nanoTime()
@@ -334,6 +343,7 @@ internal class RecordingEngine(
             is StoreOperation.Append -> {
                 active.committed += operation.batch.points.size
                 active.maxBatchCommitNanos = maxOf(active.maxBatchCommitNanos, acknowledgement.elapsedNanos)
+                latencyListener?.onBatchCommit(operation.batch.points.size, acknowledgement.elapsedNanos)
             }
             is StoreOperation.Finish -> {
                 val phase = if (operation.commit.result == RecordingResult.SAVED) RecordingPhase.SAVED
@@ -371,15 +381,17 @@ internal class RecordingEngine(
         if (active.points.isEmpty()) return
         if (System.nanoTime() - active.firstPointQueuedAt >= BATCH_WAIT_NANOS) active.flushRequested = true
         if (!active.flushRequested || active.outstanding == MAX_STORAGE_OPERATIONS) return
-        val finalMetrics = active.finalMetrics
-        val batch = RecordingBatch(
-            points = Collections.unmodifiableList(ArrayList(active.points)),
-            checkpoint = finalMetrics ?: checkNotNull(active.accumulator).snapshot(),
-            checkpointAtUtcMillis = if (finalMetrics == null) utcMillis() else active.endedAtUtcMillis,
-        )
-        write(active, StoreOperation.Append(active.header.id, batch))
-        active.points.clear()
-        active.flushRequested = false
+        tracer.section("MA:flushBatch") {
+            val finalMetrics = active.finalMetrics
+            val batch = RecordingBatch(
+                points = Collections.unmodifiableList(ArrayList(active.points)),
+                checkpoint = finalMetrics ?: checkNotNull(active.accumulator).snapshot(),
+                checkpointAtUtcMillis = if (finalMetrics == null) utcMillis() else active.endedAtUtcMillis,
+            )
+            write(active, StoreOperation.Append(active.header.id, batch))
+            active.points.clear()
+            active.flushRequested = false
+        }
     }
 
     private fun write(active: Session, operation: StoreOperation) {
@@ -429,6 +441,7 @@ internal class RecordingEngine(
             dequeuedFixes = active.dequeued,
             staleFixes = active.stale + active.sourceCounts.retired.get(),
             invalidFixes = active.invalid,
+            rejectionCounts = if (active.rejectionCounts.isEmpty()) emptyMap() else Collections.unmodifiableMap(EnumMap(active.rejectionCounts)),
             acquisitionDrops = active.sourceCounts.dropped.get(),
             storageBackpressureDrops = active.storageDrops,
             committedPoints = active.committed,
@@ -464,6 +477,7 @@ internal class RecordingEngine(
         var dequeued = 0L
         var stale = 0L
         var invalid = 0L
+        val rejectionCounts = EnumMap<FixRejection, Long>(FixRejection::class.java)
         var storageDrops = 0L
         var committed = 0L
         var writeFailures = 0L

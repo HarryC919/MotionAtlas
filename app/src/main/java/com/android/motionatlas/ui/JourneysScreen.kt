@@ -1,5 +1,7 @@
 package com.android.motionatlas.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,8 +45,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.android.motionatlas.R
+import com.android.motionatlas.data.ExportFormat
 import com.android.motionatlas.data.JOURNEY_PAGE_SIZE
 import com.android.motionatlas.data.JourneyEntity
+import com.android.motionatlas.data.JourneyExporter
 import com.android.motionatlas.data.JourneyPage
 import com.android.motionatlas.data.JourneyRoute
 import com.android.motionatlas.data.JourneyStatus
@@ -285,7 +289,34 @@ private fun JourneyDetailPage(
     var deleteOpen by remember(id) { mutableStateOf(false) }
     var saving by remember(id) { mutableStateOf(false) }
     var failed by remember(id, editOpen, deleteOpen) { mutableStateOf(false) }
+    var exporting by remember(id) { mutableStateOf(false) }
+    var exportMessage by remember(id) { mutableStateOf<Pair<Int, Boolean>?>(null) }
     val scope = rememberCoroutineScope()
+
+    fun runExport(format: ExportFormat, target: android.net.Uri?) {
+        if (target == null || exporting) return
+        exporting = true
+        exportMessage = null
+        scope.launch {
+            try {
+                val ok = runHistoryRequest { live.exportJourney(id, format, target) }.getOrDefault(false)
+                exportMessage = if (ok) {
+                    (if (format == ExportFormat.GPX) R.string.journey_exported_gpx else R.string.journey_exported_csv) to true
+                } else {
+                    R.string.journey_export_failed to false
+                }
+            } finally {
+                exporting = false
+            }
+        }
+    }
+
+    val createGpx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportFormat.GPX.mimeType)) {
+        runExport(ExportFormat.GPX, it)
+    }
+    val createCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportFormat.CSV.mimeType)) {
+        runExport(ExportFormat.CSV, it)
+    }
 
     fun perform(request: suspend () -> Boolean, after: () -> Unit = {}) {
         if (saving) return
@@ -320,7 +351,18 @@ private fun JourneyDetailPage(
         }
         return
     }
-    JourneyDetail(route, dateFormat, mapConsent, speedUnitPreferences, onEdit = { editOpen = true }, onDelete = { deleteOpen = true })
+    JourneyDetail(
+        route = route,
+        dateFormat = dateFormat,
+        mapConsent = mapConsent,
+        speedUnitPreferences = speedUnitPreferences,
+        onEdit = { editOpen = true },
+        onDelete = { deleteOpen = true },
+        onExportGpx = { createGpx.launch(JourneyExporter.suggestedFilename(route.journey, ExportFormat.GPX)) },
+        onExportCsv = { createCsv.launch(JourneyExporter.suggestedFilename(route.journey, ExportFormat.CSV)) },
+        exporting = exporting,
+        exportMessage = exportMessage,
+    )
     if (editOpen) {
         EditJourneyDialog(route.journey, saving, failed, onDismiss = { editOpen = false }) { name, notes ->
             perform({ live.saveJourneyDetails(id, name, notes) })
@@ -345,6 +387,10 @@ internal fun JourneyDetail(
     speedUnitPreferences: SpeedUnitPreferences,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onExportGpx: (() -> Unit)? = null,
+    onExportCsv: (() -> Unit)? = null,
+    exporting: Boolean = false,
+    exportMessage: Pair<Int, Boolean>? = null,
 ) {
     val journey = route.journey
     val unitOverrides by speedUnitPreferences.units.collectAsState()
@@ -440,6 +486,14 @@ internal fun JourneyDetail(
                 Spacer(Modifier.weight(1f))
             }
         }
+        if (route.profile.isNotEmpty()) {
+            JourneyProfileCharts(
+                samples = route.profile,
+                speedUnit = speedUnit,
+                distanceUnit = distanceUnit,
+                accentColor = routeColor(journey.modeId, LocalDarkTheme.current),
+            )
+        }
         SectionHeader(stringResource(R.string.journey_details))
         Text(stringResource(R.string.journey_started, dateFormat.format(Date(journey.startedAtUtcMillis))))
         journey.endedAtUtcMillis?.let { Text(stringResource(R.string.journey_ended, dateFormat.format(Date(it)))) }
@@ -449,6 +503,27 @@ internal fun JourneyDetail(
         journey.notes?.takeIf { it.isNotBlank() }?.let {
             SectionHeader(stringResource(R.string.journey_notes))
             Text(it, style = MaterialTheme.typography.bodyLarge)
+        }
+        if (hasFixes && onExportGpx != null && onExportCsv != null) {
+            SectionHeader(stringResource(R.string.journey_export))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    onClick = onExportGpx,
+                    enabled = !exporting,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("journey_export_gpx"),
+                ) { Text(stringResource(if (exporting) R.string.journey_exporting else R.string.journey_export_gpx)) }
+                OutlinedButton(
+                    onClick = onExportCsv,
+                    enabled = !exporting,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("journey_export_csv"),
+                ) { Text(stringResource(if (exporting) R.string.journey_exporting else R.string.journey_export_csv)) }
+            }
+            exportMessage?.let { (messageId, success) ->
+                StatusBadge(
+                    stringResource(messageId),
+                    if (success) StatusTone.SUCCESS else StatusTone.ERROR,
+                )
+            }
         }
         OutlinedButton(
             onClick = onDelete,

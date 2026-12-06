@@ -5,6 +5,7 @@ import android.os.Process
 import com.android.motionatlas.data.JourneyEntity
 import com.android.motionatlas.data.MotionAtlasDatabase
 import com.android.motionatlas.data.RoomJourneyStore
+import com.android.motionatlas.tracking.AndroidWorkerTracer
 import com.android.motionatlas.tracking.HandlerAcquisitionThread
 import com.android.motionatlas.tracking.JourneySource
 import com.android.motionatlas.tracking.RecordingSnapshot
@@ -29,6 +30,7 @@ internal object ReplayPersistence {
                 HandlerAcquisitionThread(),
                 store = RoomJourneyStore(database),
                 osThreadId = Process::myTid,
+                tracer = AndroidWorkerTracer,
                 observe = observe,
             )
         }

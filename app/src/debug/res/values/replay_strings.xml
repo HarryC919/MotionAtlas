@@ -26,4 +26,11 @@
     <string name="replay_distance">Measured distance %1$.3f m</string>
     <string name="replay_worker">%1$s (TID %2$d)</string>
     <string name="replay_queue">Sample queue peak %1$d, committed points %2$d</string>
+    <string name="live_diagnostics_title">Recent live recording diagnostics</string>
+    <string name="live_diagnostics_empty">No completed live recordings recorded on this build yet.</string>
+    <string name="live_diagnostics_header">%1$s · %2$s · %3$s</string>
+    <string name="live_diagnostics_counts">Callbacks %1$d, processed %2$d, invalid %3$d, committed %4$d</string>
+    <string name="live_diagnostics_rejections">Rejections: %1$s</string>
+    <string name="live_diagnostics_queues">Drops (acq/store) %1$d/%2$d · Queue peaks (sample/inbox/store) %3$d/%4$d/%5$d</string>
+    <string name="live_diagnostics_latencies">Max handoff %1$.2f ms · Max batch commit %2$.2f ms</string>
 </resources>

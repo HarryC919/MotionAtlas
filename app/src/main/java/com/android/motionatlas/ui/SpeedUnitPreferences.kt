@@ -2,6 +2,7 @@ package com.android.motionatlas.ui
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import com.android.motionatlas.domain.TransportMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,8 +26,8 @@ internal class SpeedUnitPreferences(context: Context, preferenceName: String = "
 
     fun setUnit(mode: TransportMode, subtypeId: String, unit: SpeedUnit) {
         val key = key(mode, subtypeId)
-        mutableUnits.value = mutableUnits.value + (key to unit)
-        preferences.edit().putString(key, unit.name).apply()
+        preferences.edit { putString(key, unit.name) }
+        mutableUnits.value = readUnits()
     }
 
     private fun readUnits(): Map<String, SpeedUnit> = preferences.all.mapNotNull { (key, value) ->

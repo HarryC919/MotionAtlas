@@ -82,6 +82,13 @@ internal data class TrackCoordinate(
     val longitudeDegrees: Double,
 )
 
+internal data class ProfileSample(
+    val segmentOrdinal: Int,
+    val elapsedRealtimeNanos: Long,
+    val speedMetersPerSecond: Double?,
+    val altitudeMeters: Double?,
+)
+
 internal data class JourneyModeTotals(
     val modeId: String,
     val journeyCount: Long,
@@ -133,7 +140,7 @@ internal interface JourneyDao {
         """
         SELECT * FROM journeys
         WHERE source = 'LIVE' AND status <> 'OPEN' AND acceptedPoints > 0
-            AND startedAtUtcMillis BETWEEN :sinceUtcMillis AND :untilUtcMillis
+            AND startedAtUtcMillis >= :sinceUtcMillis AND startedAtUtcMillis < :untilUtcMillis
             AND (:modeId IS NULL OR modeId = :modeId)
         ORDER BY startedAtUtcMillis DESC, rowid DESC
         LIMIT :limit
@@ -198,6 +205,31 @@ internal interface JourneyDao {
         """,
     )
     fun routeCoordinates(id: String, lastSequence: Long, step: Long, prefixLimit: Int): List<TrackCoordinate>
+
+    @Query(
+        """
+        WITH samples AS (
+            SELECT p.sequence, p.segmentOrdinal, p.elapsedRealtimeNanos, p.speedMetersPerSecond, p.altitudeMeters
+            FROM track_points AS p
+            WHERE p.journeyId = :id AND p.sequence < :lastSequence AND (
+                p.sequence = 1 OR p.sequence % :step = 0 OR p.boundary IS NOT NULL OR EXISTS (
+                    SELECT 1 FROM track_points AS p_next
+                    WHERE p_next.journeyId = p.journeyId AND p_next.sequence = p.sequence + 1
+                        AND p_next.boundary IS NOT NULL
+                )
+            )
+            ORDER BY p.sequence
+            LIMIT :prefixLimit
+        ), profile AS (
+            SELECT sequence, segmentOrdinal, elapsedRealtimeNanos, speedMetersPerSecond, altitudeMeters FROM samples
+            UNION ALL
+            SELECT sequence, segmentOrdinal, elapsedRealtimeNanos, speedMetersPerSecond, altitudeMeters FROM track_points
+            WHERE journeyId = :id AND sequence = :lastSequence
+        )
+        SELECT segmentOrdinal, elapsedRealtimeNanos, speedMetersPerSecond, altitudeMeters FROM profile ORDER BY sequence
+        """,
+    )
+    fun profileSamples(id: String, lastSequence: Long, step: Long, prefixLimit: Int): List<ProfileSample>
 
     @Query("UPDATE journeys SET status = 'INTERRUPTED', endedAtUtcMillis = checkpointAtUtcMillis WHERE status = 'OPEN'")
     fun recoverInterrupted(): Int

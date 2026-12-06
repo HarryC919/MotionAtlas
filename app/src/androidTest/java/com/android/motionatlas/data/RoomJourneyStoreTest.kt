@@ -210,6 +210,7 @@ class RoomJourneyStoreTest {
         listOf(
             rail,
             rail.copy(id = "open", startedAtUtcMillis = 50, status = JourneyStatus.OPEN),
+            rail.copy(id = "at-end", startedAtUtcMillis = 50, status = JourneyStatus.SAVED),
             rail.copy(id = "road", startedAtUtcMillis = 45, modeId = "road", status = JourneyStatus.INTERRUPTED),
             rail.copy(id = "replay", startedAtUtcMillis = 43, source = JourneySource.SIMULATION),
             rail.copy(id = "empty", startedAtUtcMillis = 41, acceptedPoints = 0),
@@ -218,7 +219,7 @@ class RoomJourneyStoreTest {
         ).forEach(dao::insert)
 
         assertEquals(listOf("rail"), dao.recentMapped("rail", 20, 50, limit = 1).map { it.id })
-        assertEquals(listOf("road", "rail"), dao.recentMapped(null, 20, 50, limit = 2).map { it.id })
+        assertEquals(listOf("road", "rail"), dao.recentMapped(null, 20, 50, limit = 3).map { it.id })
     }
 
     @Test
@@ -240,10 +241,12 @@ class RoomJourneyStoreTest {
             )
         })
 
-        val route = dao.route(journey, pointLimit = 8)
+        val route = dao.route(journey, pointLimit = 8, includeProfile = true)
         assertTrue(route.simplified)
         assertTrue(route.points.size <= 8)
         assertEquals(listOf(1.0, 3.0, 5.0, 6.0, 9.0, 12.0), route.points.map { it.longitudeDegrees })
+        assertEquals(12, route.profile.size)
+        assertEquals(listOf(1, 2), route.profile.map { it.segmentOrdinal }.distinct())
         val tightlyBounded = dao.route(journey, pointLimit = 3)
         assertEquals(listOf(1.0, 5.0, 12.0), tightlyBounded.points.map { it.longitudeDegrees })
     }
