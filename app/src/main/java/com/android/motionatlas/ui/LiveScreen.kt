@@ -12,25 +12,34 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,22 +68,29 @@ import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.android.motionatlas.R
+import com.android.motionatlas.data.TrackCoordinate
 import com.android.motionatlas.domain.FIX_GAP_NANOS
 import com.android.motionatlas.domain.LocationSample
 import com.android.motionatlas.domain.MAX_HORIZONTAL_ACCURACY_METERS
 import com.android.motionatlas.domain.MAX_SPEED_METERS_PER_SECOND
 import com.android.motionatlas.domain.TransportMode
-import com.android.motionatlas.tracking.JourneySource
+import com.android.motionatlas.domain.computeLongitudinalAcceleration
+import com.android.motionatlas.map.LiveMapPosition
+import com.android.motionatlas.map.LiveRouteMap
+import com.android.motionatlas.map.MapConsent
+import com.android.motionatlas.map.MapCornerButton
+import com.android.motionatlas.map.defaultLiveMapZoom
 import com.android.motionatlas.tracking.LiveCommand
 import com.android.motionatlas.tracking.LiveRecording
 import com.android.motionatlas.tracking.LiveRecordingState
 import com.android.motionatlas.tracking.LocationAccess
 import com.android.motionatlas.tracking.RecordingPhase
-import com.android.motionatlas.tracking.RecordingSpec
 import com.android.motionatlas.tracking.StartProblem
+import com.android.motionatlas.tracking.lastKnownMapLocation
 import com.android.motionatlas.tracking.locationAccess
 import com.android.motionatlas.ui.theme.LocalDarkTheme
 import com.android.motionatlas.tracking.providerEnabled
+import com.android.motionatlas.tracking.requestSingleMapCenterFix
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -84,33 +100,80 @@ import kotlinx.coroutines.launch
 internal fun LiveScreen(
     activity: ComponentActivity,
     live: LiveRecording,
+    state: LiveRecordingState,
+    device: DeviceLocationSettings,
+    onDeviceChanged: () -> Unit,
+    mode: TransportMode,
+    subtypeId: String,
+    onModeChanged: (TransportMode) -> Unit,
+    onSubtypeChanged: (String) -> Unit,
+    mapConsent: MapConsent,
     speedUnitPreferences: SpeedUnitPreferences,
-    stopRequested: Boolean = false,
-    onStopRequestHandled: () -> Unit = {},
+    viewMode: LiveViewMode = LiveViewMode.GAUGE,
+    mapFullscreen: Boolean = false,
+    onMapFullscreenChanged: (Boolean) -> Unit = {},
+    onStartRecording: () -> Unit = {},
+    onRecordingCommand: (LiveCommand) -> Unit = {},
     onOpenJourney: (String) -> Unit = {},
 ) {
     val unitOverrides by speedUnitPreferences.units.collectAsState()
-    var device by remember(activity) { mutableStateOf(activity.locationSettings()) }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtimeNanos()) }
-    var state by remember(live) { mutableStateOf(live.state.value) }
     var preview by remember(live) { mutableStateOf<LocationSample?>(null) }
-    val selection = remember(activity) { activity.getSharedPreferences(LIVE_SELECTION_PREFERENCES, Context.MODE_PRIVATE) }
-    var mode by rememberSaveable { mutableStateOf(selection.savedMode()) }
-    var subtypeId by rememberSaveable { mutableStateOf(selection.savedSubtype(mode)) }
-    var confirmStop by rememberSaveable { mutableStateOf(false) }
+    var previewAcceleration by remember(live) { mutableStateOf<Double?>(null) }
+    var mapCenterFallback by remember(activity) { mutableStateOf<LocationSample?>(null) }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        device = activity.locationSettings()
+        onDeviceChanged()
     }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        device = activity.locationSettings()
+        onDeviceChanged()
+    }
+
+    LaunchedEffect(activity, viewMode, device.access, device.providerEnabled) {
+        if (viewMode != LiveViewMode.MAP || device.access == LocationAccess.NONE || !device.providerEnabled) {
+            if (device.access == LocationAccess.NONE || !device.providerEnabled) mapCenterFallback = null
+            return@LaunchedEffect
+        }
+        mapCenterFallback = activity.lastKnownMapLocation()
+        activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val request = activity.requestSingleMapCenterFix { sample ->
+                activity.runOnUiThread { mapCenterFallback = sample }
+            }
+            try {
+                awaitCancellation()
+            } finally {
+                request.close()
+            }
+        }
     }
 
     LaunchedEffect(activity, live) {
         activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            launch { live.state.collect { state = it } }
-            launch { live.previewFix.collect { preview = it } }
+            launch {
+                var previousGood: LocationSample? = null
+                live.previewFix.collect { sample ->
+                    preview = sample
+                    if (sample == null || sample.followsProviderLoss) {
+                        previousGood = null
+                        previewAcceleration = null
+                    } else if (gpsFixHasValidCoordinates(sample) &&
+                        sample.horizontalAccuracyMeters?.let { it in 0.0..MAX_HORIZONTAL_ACCURACY_METERS } == true
+                    ) {
+                        val previous = previousGood
+                        previewAcceleration = previous?.let {
+                            computeLongitudinalAcceleration(
+                                previousSpeedMetersPerSecond = it.speedMetersPerSecond,
+                                previousElapsedNanos = it.elapsedRealtimeNanos,
+                                currentSpeedMetersPerSecond = sample.speedMetersPerSecond,
+                                currentElapsedNanos = sample.elapsedRealtimeNanos,
+                            )
+                        }
+                        previousGood = sample
+                    } else {
+                        previewAcceleration = null
+                    }
+                }
+            }
             while (true) {
-                device = activity.locationSettings()
                 now = SystemClock.elapsedRealtimeNanos()
                 delay(1_000)
             }
@@ -121,15 +184,6 @@ internal fun LiveScreen(
         activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             live.preview(provider).use { awaitCancellation() }
         }
-    }
-    LaunchedEffect(stopRequested) {
-        if (stopRequested) {
-            if (live.state.value.occupied) confirmStop = true
-            onStopRequestHandled()
-        }
-    }
-    LaunchedEffect(state.occupied) {
-        if (!state.occupied) confirmStop = false
     }
 
     val snapshot = state.snapshot
@@ -146,22 +200,146 @@ internal fun LiveScreen(
     val asOf = maxOf(now, SystemClock.elapsedRealtimeNanos())
     val canStart = device.access == LocationAccess.PRECISE && device.providerEnabled
 
-    Column(Modifier.fillMaxSize()) {
+    val accepted = snapshot.latestPoint?.takeIf { it.sample.elapsedRealtimeNanos == fix?.elapsedRealtimeNanos }
+    val readingAccepted = usePreview || accepted != null
+    val speed = if (usePreview) fix?.speedMetersPerSecond else accepted?.speed?.metersPerSecond
+    val acceleration = if (usePreview) previewAcceleration else snapshot.latestAccelerationMetersPerSecondSquared
+
+    if (viewMode == LiveViewMode.MAP) {
+        val liveTrail = remember(state.occupied, snapshot.liveTrail) {
+            if (state.occupied) {
+                snapshot.liveTrail.map { TrackCoordinate(it.segmentOrdinal, it.latitudeDegrees, it.longitudeDegrees) }
+            } else {
+                emptyList()
+            }
+        }
+        val currentPosition = when {
+            device.access == LocationAccess.NONE || !device.providerEnabled -> null
+            fix != null && gpsFixIsFresh(fix, asOf) && gpsFixHasValidCoordinates(fix) &&
+                (usePreview || readingAccepted) ->
+                LiveMapPosition(fix.latitudeDegrees, fix.longitudeDegrees, fix.horizontalAccuracyMeters)
+            else -> mapCenterFallback?.takeIf { gpsFixHasValidCoordinates(it) }?.let {
+                LiveMapPosition(it.latitudeDegrees, it.longitudeDegrees, it.horizontalAccuracyMeters)
+            }
+        }
+        val mapZoom = defaultLiveMapZoom(activeMode)
+
+        Column(Modifier.fillMaxSize()) {
+            if (!mapFullscreen) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (!state.occupied) {
+                        CompactTravelModePicker(
+                            mode = activeMode,
+                            subtypeId = activeSubtype,
+                            onMode = onModeChanged,
+                            onSubtype = onSubtypeChanged,
+                        )
+                    }
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (state.occupied) {
+                            ActiveModeBadge(activeMode, activeOption.label)
+                        }
+                        SessionStatusBadge(state, Modifier.testTag("live_session_status"))
+                        GpsStatusBadge(device, fix, readingAccepted, asOf, Modifier.testTag("live_gps_status"))
+                    }
+                    if (!state.occupied && device.access != LocationAccess.PRECISE) {
+                        ContextualActions(
+                            actionLabel = stringResource(if (device.access == LocationAccess.NONE) R.string.location_allow else R.string.location_allow_precise),
+                            onAction = {
+                                locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                            },
+                            secondaryLabel = stringResource(R.string.location_settings),
+                            onSecondary = {
+                                activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
+                            },
+                        )
+                    } else if (!state.occupied && !device.providerEnabled) {
+                        ContextualActions(
+                            actionLabel = stringResource(R.string.location_enable),
+                            onAction = { activity.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
+                        )
+                    }
+                    if (!state.occupied) {
+                        FinishedJourneySummary(
+                            state = state,
+                            speedUnitPreferences = speedUnitPreferences,
+                            unitOverrides = unitOverrides,
+                            onView = { id ->
+                                live.dismissOutcome()
+                                onOpenJourney(id)
+                            },
+                            onDone = live::dismissOutcome,
+                        )
+                    }
+                }
+            }
+            // Keep one LiveRouteMap call site across fullscreen toggles so TextureMapView never reloads.
+            LiveRouteMap(
+                trail = liveTrail,
+                trailColor = routeColor(activeMode.id, LocalDarkTheme.current),
+                currentPosition = currentPosition,
+                consent = mapConsent,
+                defaultZoom = mapZoom,
+                fullscreen = mapFullscreen,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(if (mapFullscreen) Modifier else Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp))
+                    .testTag("live_map"),
+                topEndAction = {
+                    MapCornerButton(
+                        icon = if (mapFullscreen) AppIcons.fullscreenExit else AppIcons.fullscreenEnter,
+                        contentDescription = stringResource(
+                            if (mapFullscreen) R.string.map_exit_fullscreen else R.string.map_enter_fullscreen,
+                        ),
+                        onClick = { onMapFullscreenChanged(!mapFullscreen) },
+                        modifier = Modifier.testTag(if (mapFullscreen) "map_exit_fullscreen" else "live_map_fullscreen"),
+                    )
+                },
+            ) {
+                LiveMapTelemetryCard(
+                    mode = activeMode,
+                    state = state,
+                    device = device,
+                    fix = fix,
+                    speed = speed,
+                    accepted = readingAccepted,
+                    now = asOf,
+                    unit = activeUnit,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .then(if (mapFullscreen) Modifier.statusBarsPadding().padding(12.dp) else Modifier.padding(10.dp)),
+                )
+                if (mapFullscreen) {
+                    CenterRecordingDock(
+                        state = state,
+                        canStart = canStart,
+                        onStart = onStartRecording,
+                        onCommand = onRecordingCommand,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 16.dp),
+                    )
+                }
+            }
+        }
+    } else {
         Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TravelModePicker(activeMode, activeSubtype, enabled = !state.occupied, onMode = { newMode ->
-                mode = newMode
-                subtypeId = transportOptions.getValue(newMode).first().id
-                selection.saveSelection(mode, subtypeId)
-            }, onSubtype = {
-                subtypeId = it
-                selection.saveSelection(mode, subtypeId)
-            })
-            val accepted = snapshot.latestPoint?.takeIf { it.sample.elapsedRealtimeNanos == fix?.elapsedRealtimeNanos }
-            val readingAccepted = usePreview || accepted != null
+            TravelModePicker(activeMode, activeSubtype, enabled = !state.occupied, onMode = onModeChanged, onSubtype = onSubtypeChanged)
             // Session and GPS status share one line, wrapping only when the text cannot fit.
             FlowRow(
                 Modifier.fillMaxWidth(),
@@ -170,6 +348,15 @@ internal fun LiveScreen(
             ) {
                 SessionStatusBadge(state, Modifier.testTag("live_session_status"))
                 GpsStatusBadge(device, fix, readingAccepted, asOf, Modifier.testTag("live_gps_status"))
+            }
+
+            if (!state.occupied && !canStart) {
+                Text(
+                    stringResource(startBlockedReason(device)),
+                    modifier = Modifier.testTag("start_blocked_reason"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             if (!state.occupied && device.access != LocationAccess.PRECISE) {
@@ -203,11 +390,25 @@ internal fun LiveScreen(
                 )
             }
 
-            val speed = if (usePreview) fix?.speedMetersPerSecond else accepted?.speed?.metersPerSecond
-            LiveReadings(
-                activeMode, device, fix, speed, readingAccepted, asOf, activeOption.gaugeScale, activeUnit, paused,
-                showGpsStatus = false,
-            )
+            if (viewMode == LiveViewMode.DATA) {
+                LiveDataDashboard(
+                    mode = activeMode,
+                    subtypeId = activeOption.id,
+                    device = device,
+                    fix = fix,
+                    speed = speed,
+                    acceleration = acceleration,
+                    accepted = readingAccepted,
+                    now = asOf,
+                    unit = activeUnit,
+                    paused = paused,
+                )
+            } else {
+                LiveReadings(
+                    activeMode, device, fix, speed, readingAccepted, asOf, activeOption.gaugeScale, activeUnit, paused,
+                    showGpsStatus = false,
+                )
+            }
 
             if (state.occupied) RecordingMetrics(state, now, activeUnit, usesPace(activeMode, activeOption.id))
 
@@ -218,47 +419,11 @@ internal fun LiveScreen(
                 )
             }
         }
-
-        // Controls stay pinned above the navigation bar so they never scroll out of reach.
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (!state.occupied && !canStart) {
-                    Text(
-                        stringResource(startBlockedReason(device)),
-                        modifier = Modifier.testTag("start_blocked_reason"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                RecordingControls(state, canStart, onStart = {
-                    live.requestStart(activity, RecordingSpec(mode, subtypeId, JourneySource.LIVE))
-                }, onCommand = { command ->
-                    if (command == LiveCommand.STOP) {
-                        confirmStop = true
-                    } else {
-                        state.requestedJourneyId?.let { live.command(it, command) }
-                    }
-                })
-            }
-        }
-    }
-
-    if (confirmStop) {
-        ConfirmStopDialog(
-            onDismiss = { confirmStop = false },
-            onConfirm = {
-                confirmStop = false
-                state.requestedJourneyId?.let { live.command(it, LiveCommand.STOP) }
-            },
-        )
     }
 }
 
 @Composable
-private fun ConfirmStopDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun ConfirmStopDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.recording_stop_confirm_title)) },
@@ -278,6 +443,116 @@ private fun startBlockedReason(device: DeviceLocationSettings): Int = when {
     device.access == LocationAccess.NONE -> R.string.recording_start_needs_permission
     device.access == LocationAccess.APPROXIMATE -> R.string.recording_start_needs_precise
     else -> R.string.recording_start_needs_gps
+}
+
+@Composable
+private fun ActiveModeBadge(mode: TransportMode, subtypeLabel: Int) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(mode.icon(), contentDescription = null, modifier = Modifier.size(15.dp), tint = routeColor(mode.id, LocalDarkTheme.current))
+            Text(
+                stringResource(R.string.journey_name, stringResource(mode.label), stringResource(subtypeLabel)),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactTravelModePicker(
+    mode: TransportMode,
+    subtypeId: String,
+    onMode: (TransportMode) -> Unit,
+    onSubtype: (String) -> Unit,
+) {
+    val options = transportOptions.getValue(mode)
+    val selected = options.firstOrNull { it.id == subtypeId } ?: options.first()
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CompactPickerChip(
+            leadingIcon = {
+                Icon(
+                    mode.icon(),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = routeColor(mode.id, LocalDarkTheme.current),
+                )
+            },
+            selectedLabel = stringResource(mode.label),
+            options = TransportMode.entries.map { it.id to stringResource(it.label) },
+            onSelect = { id -> transportModeOf(id)?.let(onMode) },
+            modifier = Modifier.weight(1f),
+            testTag = "live_map_mode",
+        )
+        CompactPickerChip(
+            selectedLabel = stringResource(selected.label),
+            options = options.map { it.id to stringResource(it.label) },
+            onSelect = onSubtype,
+            modifier = Modifier.weight(1.4f),
+            testTag = "live_map_subtype",
+        )
+    }
+}
+
+@Composable
+private fun CompactPickerChip(
+    selectedLabel: String,
+    options: List<Pair<String, String>>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String,
+    leadingIcon: (@Composable () -> Unit)? = null,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 38.dp)
+                .clickable { expanded = true }
+                .semantics { role = Role.DropdownList }
+                .testTag(testTag),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                leadingIcon?.invoke()
+                Text(
+                    text = selectedLabel,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(AppIcons.dropdown, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            for ((id, label) in options) {
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        expanded = false
+                        onSelect(id)
+                    },
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -462,13 +737,13 @@ private fun FinishedJourneySummary(
     }
 }
 
-private fun gpsFixIsFresh(fix: LocationSample?, now: Long): Boolean =
+internal fun gpsFixIsFresh(fix: LocationSample?, now: Long): Boolean =
     fix != null && now - fix.elapsedRealtimeNanos in 0L until FIX_GAP_NANOS
 
-private fun gpsFixHasValidCoordinates(fix: LocationSample?): Boolean =
+internal fun gpsFixHasValidCoordinates(fix: LocationSample?): Boolean =
     fix != null && fix.latitudeDegrees in -90.0..90.0 && fix.longitudeDegrees in -180.0..180.0
 
-private fun gpsFixIsGood(fix: LocationSample?, now: Long): Boolean {
+internal fun gpsFixIsGood(fix: LocationSample?, now: Long): Boolean {
     val accuracy = fix?.horizontalAccuracyMeters
     return gpsFixIsFresh(fix, now) && gpsFixHasValidCoordinates(fix) &&
         accuracy != null && accuracy in 0.0..MAX_HORIZONTAL_ACCURACY_METERS
@@ -618,20 +893,20 @@ private fun RecordingMetrics(state: LiveRecordingState, now: Long, unit: SpeedUn
     val unavailable = stringResource(R.string.location_value_unavailable)
     val sinceUpdate = remember(snapshot) { SystemClock.elapsedRealtimeNanos() }
     val running = if (phase == RecordingPhase.RECORDING) (now - sinceUpdate).coerceAtLeast(0L) else 0L
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         MetricPanel(
             label = stringResource(R.string.recording_distance_label),
             value = measuredDistanceLabel(metrics.measuredDistanceMeters, metrics.observedDurationNanos, distanceUnit),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
             valueTestTag = "live_metric_distance",
         )
         MetricPanel(
             label = stringResource(R.string.recording_duration_label),
             value = durationLabel(metrics.recordedDurationNanos + running),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
         )
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val average = metrics.observedAverageSpeedMetersPerSecond
         MetricPanel(
             label = stringResource(if (pace) R.string.recording_average_pace_label else R.string.recording_average_speed_label),
@@ -640,12 +915,12 @@ private fun RecordingMetrics(state: LiveRecordingState, now: Long, unit: SpeedUn
             } else {
                 average?.let { speedLabel(it, unit) } ?: unavailable
             },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
         )
         MetricPanel(
             label = stringResource(R.string.recording_top_speed_label),
             value = metrics.maxSpeedMetersPerSecond?.let { speedLabel(it, unit) } ?: unavailable,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
         )
     }
     Text(
@@ -660,67 +935,6 @@ private fun RecordingMetrics(state: LiveRecordingState, now: Long, unit: SpeedUn
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-}
-
-@Composable
-internal fun RecordingControls(
-    state: LiveRecordingState,
-    canStart: Boolean,
-    onStart: () -> Unit,
-    onCommand: (LiveCommand) -> Unit,
-) {
-    if (!state.occupied) {
-        Button(onClick = onStart, enabled = canStart, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-            Text(stringResource(R.string.recording_start))
-        }
-        return
-    }
-    val phase = state.snapshot.phase
-    val pending = state.pendingCommand
-    val stop: @Composable (Modifier) -> Unit = { buttonModifier ->
-        Button(
-            onClick = { onCommand(LiveCommand.STOP) },
-            enabled = pending != LiveCommand.STOP,
-            modifier = buttonModifier,
-        ) {
-            Text(stringResource(if (pending == LiveCommand.STOP) R.string.recording_saving else R.string.recording_stop))
-        }
-    }
-    if (phase == RecordingPhase.RECORDING || phase == RecordingPhase.PAUSED) {
-        val paused = phase == RecordingPhase.PAUSED
-        val toggle: @Composable (Modifier) -> Unit = { buttonModifier ->
-            if (paused) {
-                Button(
-                    onClick = { onCommand(LiveCommand.RESUME) },
-                    enabled = pending == null,
-                    modifier = buttonModifier,
-                ) { Text(stringResource(R.string.recording_resume)) }
-            } else {
-                OutlinedButton(
-                    onClick = { onCommand(LiveCommand.PAUSE) },
-                    enabled = pending == null,
-                    modifier = buttonModifier,
-                ) { Text(stringResource(R.string.recording_pause)) }
-            }
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // Side by side on ordinary phones; stacked when large fonts would squeeze the labels.
-            val sideBySide = maxWidth / LocalDensity.current.fontScale >= 300.dp
-            if (sideBySide) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    toggle(Modifier.weight(1f).heightIn(min = 52.dp))
-                    stop(Modifier.weight(1f).heightIn(min = 52.dp))
-                }
-            } else {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    toggle(Modifier.fillMaxWidth().heightIn(min = 52.dp))
-                    stop(Modifier.fillMaxWidth().heightIn(min = 52.dp))
-                }
-            }
-        }
-    } else if (phase == RecordingPhase.STARTING || phase == RecordingPhase.STOPPING) {
-        stop(Modifier.fillMaxWidth().heightIn(min = 52.dp))
     }
 }
 
@@ -759,25 +973,25 @@ internal data class DeviceLocationSettings(
     val notificationsEnabled: Boolean,
 )
 
-private fun ComponentActivity.locationSettings(): DeviceLocationSettings {
+internal fun ComponentActivity.locationSettings(): DeviceLocationSettings {
     val access = locationAccess()
     val enabled = access.previewProvider?.let(::providerEnabled) == true
     return DeviceLocationSettings(access, enabled, NotificationManagerCompat.from(this).areNotificationsEnabled())
 }
 
-private const val LIVE_SELECTION_PREFERENCES = "live_selection"
+internal const val LIVE_SELECTION_PREFERENCES = "live_selection"
 private const val KEY_MODE = "mode"
 private const val KEY_SUBTYPE = "subtype"
 
-private fun SharedPreferences.savedMode(): TransportMode =
+internal fun SharedPreferences.savedMode(): TransportMode =
     getString(KEY_MODE, null)?.let(::transportModeOf) ?: TransportMode.ROAD
 
-private fun SharedPreferences.savedSubtype(mode: TransportMode): String {
+internal fun SharedPreferences.savedSubtype(mode: TransportMode): String {
     val options = transportOptions.getValue(mode)
     return getString(KEY_SUBTYPE, null)?.takeIf { id -> options.any { it.id == id } } ?: options.first().id
 }
 
-private fun SharedPreferences.saveSelection(mode: TransportMode, subtypeId: String) {
+internal fun SharedPreferences.saveSelection(mode: TransportMode, subtypeId: String) {
     edit {
         putString(KEY_MODE, mode.id)
         putString(KEY_SUBTYPE, subtypeId)

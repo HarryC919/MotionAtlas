@@ -4,6 +4,7 @@ import com.android.motionatlas.domain.FixRejection
 import com.android.motionatlas.domain.JourneyMetrics
 import com.android.motionatlas.domain.LocationSample
 import com.android.motionatlas.domain.TrackPoint
+import com.android.motionatlas.domain.TrailPoint
 import com.android.motionatlas.domain.TransportMode
 import java.util.UUID
 
@@ -115,6 +116,8 @@ internal data class RecordingSnapshot(
     val metrics: JourneyMetrics? = null,
     val latestFix: LocationSample? = null,
     val latestPoint: TrackPoint? = null,
+    val latestAccelerationMetersPerSecondSquared: Double? = null,
+    val liveTrail: List<TrailPoint> = emptyList(),
     val failure: RecordingFailure? = null,
     val committedResult: RecordingResult? = null,
     val diagnostics: RecordingDiagnostics = RecordingDiagnostics(),

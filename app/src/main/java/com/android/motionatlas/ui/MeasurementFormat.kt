@@ -99,3 +99,34 @@ private val CARDINALS = intArrayOf(
     R.string.direction_w,
     R.string.direction_nw,
 )
+
+/** Signed longitudinal acceleration in SI units (m/s²), avoiding "-0.0". */
+internal fun formatAcceleration(
+    metersPerSecondSquared: Double,
+    locale: Locale = Locale.getDefault(),
+): FormattedMeasurement {
+    val text = if (abs(metersPerSecondSquared) < 0.05) {
+        String.format(locale, "%.1f", 0.0)
+    } else {
+        String.format(locale, "%+,.1f", metersPerSecondSquared)
+    }
+    return FormattedMeasurement(text, R.string.unit_mps2_short)
+}
+
+internal data class FormattedCoordinate(val degrees: String, @param:StringRes @get:StringRes val hemisphere: Int)
+
+internal fun formatLatitude(latitudeDegrees: Double, locale: Locale = Locale.getDefault()): FormattedCoordinate =
+    FormattedCoordinate(
+        degrees = String.format(locale, "%.5f", abs(latitudeDegrees)),
+        hemisphere = if (latitudeDegrees >= 0.0) R.string.direction_n else R.string.direction_s,
+    )
+
+internal fun formatLongitude(longitudeDegrees: Double, locale: Locale = Locale.getDefault()): FormattedCoordinate =
+    FormattedCoordinate(
+        degrees = String.format(locale, "%.5f", abs(longitudeDegrees)),
+        hemisphere = if (longitudeDegrees >= 0.0) R.string.direction_e else R.string.direction_w,
+    )
+
+@Composable
+internal fun coordinateText(coordinate: FormattedCoordinate): String =
+    stringResource(R.string.location_coordinate_value, coordinate.degrees, stringResource(coordinate.hemisphere))

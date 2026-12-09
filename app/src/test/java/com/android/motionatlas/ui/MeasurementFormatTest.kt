@@ -67,4 +67,20 @@ class MeasurementFormatTest {
         assertEquals(LocalDate.of(2026, 1, 1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), window.sinceUtcMillis)
         assertEquals(now, window.untilUtcMillis)
     }
+
+    @Test
+    fun accelerationFormattingShowsSignAndAvoidsNegativeZero() {
+        assertEquals(FormattedMeasurement("+1.3", R.string.unit_mps2_short), formatAcceleration(1.26, locale))
+        assertEquals(FormattedMeasurement("-0.8", R.string.unit_mps2_short), formatAcceleration(-0.84, locale))
+        assertEquals(FormattedMeasurement("0.0", R.string.unit_mps2_short), formatAcceleration(-0.01, locale))
+        assertEquals(FormattedMeasurement("0.0", R.string.unit_mps2_short), formatAcceleration(0.0, locale))
+    }
+
+    @Test
+    fun coordinateFormattingUsesUnsignedDegreesAndHemisphereResource() {
+        assertEquals(FormattedCoordinate("31.38524", R.string.direction_n), formatLatitude(31.38524, locale))
+        assertEquals(FormattedCoordinate("33.86882", R.string.direction_s), formatLatitude(-33.86882, locale))
+        assertEquals(FormattedCoordinate("120.95162", R.string.direction_e), formatLongitude(120.95162, locale))
+        assertEquals(FormattedCoordinate("73.98566", R.string.direction_w), formatLongitude(-73.98566, locale))
+    }
 }

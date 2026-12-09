@@ -1,6 +1,7 @@
 package com.android.motionatlas.map
 
 import com.android.motionatlas.data.TrackCoordinate
+import com.android.motionatlas.domain.TransportMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,6 +48,14 @@ class RouteGeometryTest {
         assertEquals(listOf(2, 2), paths.map { it.size })
         assertEquals(RouteCoordinate(2.0, 180.0), paths.first().last())
         assertEquals(RouteCoordinate(2.0, -180.0), paths.last().first())
+    }
+
+    @Test
+    fun defaultLiveMapZoomUsesExpectedScalePerTransportMode() {
+        assertEquals(15.5f, defaultLiveMapZoom(TransportMode.ROAD), 0f)
+        assertEquals(14.5f, defaultLiveMapZoom(TransportMode.RAIL), 0f)
+        assertEquals(14.5f, defaultLiveMapZoom(TransportMode.WATER), 0f)
+        assertEquals(11.0f, defaultLiveMapZoom(TransportMode.AIR), 0f)
     }
 
     private fun RouteCoordinate.sample() = TrackCoordinate(1, latitude, longitude)

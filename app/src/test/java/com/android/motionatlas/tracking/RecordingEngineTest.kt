@@ -306,6 +306,31 @@ class RecordingEngineTest {
     }
 
     @Test
+    fun activeSnapshotsExposeLiveTrailSegmentsAndAcceleration() {
+        Harness().use { h ->
+            val id = h.start()
+            h.advanceTo(2_000)
+            h.acquisition.call {
+                h.source.send(sample(0).copy(speedMetersPerSecond = 5.0), -1)
+                h.source.send(sample(1_000).copy(longitudeDegrees = 0.0001, speedMetersPerSecond = 7.0), -1)
+            }
+            val active = h.await { it.metrics?.acceptedPoints == 2L }
+            assertEquals(2, active.liveTrail.size)
+            assertEquals(1, active.liveTrail.first().segmentOrdinal)
+            assertEquals(2.0, requireNotNull(active.latestAccelerationMetersPerSecondSquared), 1e-6)
+
+            assertEquals(Submission.QUEUED, h.engine.pause(id))
+            val paused = h.await { it.phase == RecordingPhase.PAUSED }
+            assertEquals(2, paused.liveTrail.size)
+            assertNull(paused.latestAccelerationMetersPerSecondSquared)
+
+            assertEquals(Submission.QUEUED, h.engine.stop(id))
+            val saved = h.await { it.phase == RecordingPhase.SAVED }
+            assertEquals(2, saved.liveTrail.size)
+        }
+    }
+
+    @Test
     fun diagnosticsReportRejectionReasonsAndLatencyHooks() {
         val handoffs = mutableListOf<Long>()
         val commits = mutableListOf<Pair<Int, Long>>()

@@ -34,6 +34,7 @@ class MotionAtlasNavigationTest {
         for (tab in listOf("atlas", "journeys", "statistics", "live")) {
             compose.onNodeWithTag("tab_$tab").performSemanticsAction(SemanticsActions.OnClick)
             compose.onNodeWithTag("tab_$tab").assertIsSelected()
+            compose.onNodeWithTag("recording_start").assertIsDisplayed()
         }
     }
 
@@ -101,7 +102,7 @@ class MotionAtlasNavigationTest {
             compose.onNodeWithTag("tab_live").performClick()
             compose.onNodeWithTag("live_mode_rail").assertIsDisplayed().assertIsSelected()
             compose.onNodeWithTag("live_subtype").assertIsDisplayed().assertTextEquals("Metro")
-            compose.onNodeWithText("Start recording").assertIsDisplayed()
+            compose.onNodeWithTag("recording_start").assertIsDisplayed()
             compose.activityRule.scenario.recreate()
             compose.onNodeWithTag("live_subtype").assertIsDisplayed().assertTextEquals("Metro")
         } finally {
@@ -109,6 +110,50 @@ class MotionAtlasNavigationTest {
                 putString("mode", originalMode)
                 putString("subtype", originalSubtype)
             }
+        }
+    }
+
+    @Test
+    fun liveViewModeSwitchesFromTitleDropdownAndSurvivesRecreation() {
+        val preferences = compose.activity.getSharedPreferences("live_selection", Context.MODE_PRIVATE)
+        val originalView = preferences.getString("view_mode", null)
+        try {
+            compose.onNodeWithTag("live_view_picker").assertIsDisplayed()
+            compose.onNodeWithText("Live · Gauge").assertIsDisplayed()
+
+            compose.onNodeWithTag("live_view_picker").performClick()
+            compose.onNodeWithTag("live_view_data").performClick()
+            compose.onNodeWithText("Live · Data").assertIsDisplayed()
+            compose.onNodeWithTag("live_data_speed_card").assertIsDisplayed()
+
+            compose.onNodeWithTag("live_view_picker").performClick()
+            compose.onNodeWithTag("live_view_map").performClick()
+            compose.onNodeWithText("Live · Map").assertIsDisplayed()
+            compose.onNodeWithTag("live_map").assertIsDisplayed()
+            compose.onNodeWithTag("live_map_telemetry_card").assertIsDisplayed()
+
+            compose.activityRule.scenario.recreate()
+            compose.onNodeWithText("Live · Map").assertIsDisplayed()
+            compose.onNodeWithTag("live_map").assertIsDisplayed()
+
+            compose.onNodeWithTag("live_map_fullscreen").performClick()
+            compose.onNodeWithTag("map_exit_fullscreen").assertIsDisplayed()
+            compose.onNodeWithTag("live_map_telemetry_card").assertIsDisplayed()
+            compose.onNodeWithTag("recording_start").assertIsDisplayed()
+            compose.onNodeWithTag("tab_live").assertDoesNotExist()
+            compose.onNodeWithTag("map_exit_fullscreen").performClick()
+            compose.onNodeWithTag("tab_live").assertIsDisplayed()
+
+            compose.onNodeWithTag("tab_atlas").performClick()
+            compose.onNodeWithTag("atlas_map_fullscreen").performClick()
+            compose.onNodeWithTag("map_exit_fullscreen").assertIsDisplayed()
+            compose.onNodeWithTag("atlas_map").assertIsDisplayed()
+            compose.onNodeWithTag("filter_mode").assertDoesNotExist()
+            compose.onNodeWithTag("tab_atlas").assertDoesNotExist()
+            compose.onNodeWithTag("map_exit_fullscreen").performClick()
+            compose.onNodeWithTag("filter_mode").assertIsDisplayed()
+        } finally {
+            preferences.edit { putString("view_mode", originalView) }
         }
     }
 

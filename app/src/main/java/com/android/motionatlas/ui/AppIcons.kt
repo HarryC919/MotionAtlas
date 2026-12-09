@@ -118,10 +118,69 @@ internal object AppIcons {
             outlinePath { moveTo(13f, 7f); lineTo(17f, 11f) }
         }
     }
+    val dataGrid by lazy(LazyThreadSafetyMode.NONE) {
+        outlinedIcon("Data") {
+            outlinePath { moveTo(4f, 4f); lineTo(10f, 4f); lineTo(10f, 10f); lineTo(4f, 10f); close() }
+            outlinePath { moveTo(14f, 4f); lineTo(20f, 4f); lineTo(20f, 10f); lineTo(14f, 10f); close() }
+            outlinePath { moveTo(4f, 14f); lineTo(10f, 14f); lineTo(10f, 20f); lineTo(4f, 20f); close() }
+            outlinePath { moveTo(14f, 14f); lineTo(20f, 14f); lineTo(20f, 20f); lineTo(14f, 20f); close() }
+        }
+    }
+    val myLocation by lazy(LazyThreadSafetyMode.NONE) {
+        outlinedIcon("Recenter") {
+            outlinePath { oval(Rect(6f, 6f, 18f, 18f)) }
+            outlinePath { oval(Rect(10.5f, 10.5f, 13.5f, 13.5f)) }
+            outlinePath { moveTo(12f, 2f); lineTo(12f, 5f); moveTo(12f, 19f); lineTo(12f, 22f) }
+            outlinePath { moveTo(2f, 12f); lineTo(5f, 12f); moveTo(19f, 12f); lineTo(22f, 12f) }
+        }
+    }
+    val check by lazy(LazyThreadSafetyMode.NONE) {
+        outlinedIcon("Selected") { outlinePath { moveTo(5f, 12.5f); lineTo(9.5f, 17f); lineTo(19f, 7.5f) } }
+    }
+    val play by lazy(LazyThreadSafetyMode.NONE) {
+        filledIcon("Start") {
+            moveTo(8f, 5.5f)
+            lineTo(19f, 12f)
+            lineTo(8f, 18.5f)
+            close()
+        }
+    }
+    val pause by lazy(LazyThreadSafetyMode.NONE) {
+        filledIcon("Pause") {
+            moveTo(6.5f, 5.5f); lineTo(10.5f, 5.5f); lineTo(10.5f, 18.5f); lineTo(6.5f, 18.5f); close()
+            moveTo(13.5f, 5.5f); lineTo(17.5f, 5.5f); lineTo(17.5f, 18.5f); lineTo(13.5f, 18.5f); close()
+        }
+    }
+    val stop by lazy(LazyThreadSafetyMode.NONE) {
+        filledIcon("Stop") {
+            moveTo(6.5f, 6.5f); lineTo(17.5f, 6.5f); lineTo(17.5f, 17.5f); lineTo(6.5f, 17.5f); close()
+        }
+    }
+    val fullscreenEnter by lazy(LazyThreadSafetyMode.NONE) {
+        outlinedIcon("Fullscreen") {
+            outlinePath { moveTo(4f, 9f); lineTo(4f, 4f); lineTo(9f, 4f) }
+            outlinePath { moveTo(15f, 4f); lineTo(20f, 4f); lineTo(20f, 9f) }
+            outlinePath { moveTo(20f, 15f); lineTo(20f, 20f); lineTo(15f, 20f) }
+            outlinePath { moveTo(9f, 20f); lineTo(4f, 20f); lineTo(4f, 15f) }
+        }
+    }
+    val fullscreenExit by lazy(LazyThreadSafetyMode.NONE) {
+        outlinedIcon("ExitFullscreen") {
+            outlinePath { moveTo(9f, 4f); lineTo(9f, 9f); lineTo(4f, 9f) }
+            outlinePath { moveTo(20f, 9f); lineTo(15f, 9f); lineTo(15f, 4f) }
+            outlinePath { moveTo(15f, 20f); lineTo(15f, 15f); lineTo(20f, 15f) }
+            outlinePath { moveTo(4f, 15f); lineTo(9f, 15f); lineTo(9f, 20f) }
+        }
+    }
 }
 
 private fun outlinedIcon(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply(block).build()
+
+private fun filledIcon(name: String, block: PathBuilder.() -> Unit): ImageVector =
+    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black), pathBuilder = block)
+    }.build()
 
 internal fun TransportMode.icon(): ImageVector = when (this) {
     TransportMode.ROAD -> AppIcons.road

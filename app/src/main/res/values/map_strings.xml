@@ -25,5 +25,10 @@
     <string name="map_privacy_accept">Agree and enable</string>
     <string name="map_privacy_decline">Not now</string>
     <string name="map_trace_description">Recorded track preview without a basemap</string>
+    <string name="map_live_trace_description">Live position and track preview without a basemap</string>
+    <string name="map_recenter">Center on current location</string>
+    <string name="map_reset_north">Reset map to north</string>
+    <string name="map_enter_fullscreen">Full screen map</string>
+    <string name="map_exit_fullscreen">Exit full screen</string>
     <string name="map_trace_simplified">Long tracks are simplified for display.</string>
 </resources>

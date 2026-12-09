@@ -1,6 +1,13 @@
 <resources>
     <string name="app_name">MotionAtlas</string>
     <string name="tab_live">Live</string>
+    <string name="live_view_gauge">Gauge</string>
+    <string name="live_view_data">Data</string>
+    <string name="live_view_map">Map</string>
+    <string name="live_title_gauge">Live · Gauge</string>
+    <string name="live_title_data">Live · Data</string>
+    <string name="live_title_map">Live · Map</string>
+    <string name="live_view_switch_description">Switch Live view</string>
     <string name="tab_atlas">Atlas</string>
     <string name="tab_journeys">Journeys</string>
     <string name="tab_statistics">Statistics</string>

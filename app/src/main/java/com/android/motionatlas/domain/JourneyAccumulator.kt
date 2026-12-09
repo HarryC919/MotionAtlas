@@ -82,6 +82,10 @@ internal class JourneyAccumulator(
     private var maxSpeedMetersPerSecond: Double? = null
     private var lastPoint: TrackPoint? = null
     private var pendingBoundary: SegmentBoundary? = null
+    private var latestAcceleration: Double? = null
+
+    val latestAccelerationMetersPerSecondSquared: Double?
+        get() = latestAcceleration
 
     fun record(sample: LocationSample): FixResult {
         val activeSince = activeSinceNanos ?: return FixResult.Rejected(FixRejection.NOT_RECORDING)
@@ -151,6 +155,16 @@ internal class JourneyAccumulator(
             speed = speed,
         )
         speed?.metersPerSecond?.let { maxSpeedMetersPerSecond = maxOf(maxSpeedMetersPerSecond ?: it, it) }
+        latestAcceleration = if (previous != null && boundary == null) {
+            computeLongitudinalAcceleration(
+                previousSpeedMetersPerSecond = previous.speed?.metersPerSecond,
+                previousElapsedNanos = previous.sample.elapsedRealtimeNanos,
+                currentSpeedMetersPerSecond = speed?.metersPerSecond,
+                currentElapsedNanos = fixTime,
+            )
+        } else {
+            null
+        }
         lastPoint = point
         pendingBoundary = null
         return FixResult.Accepted(point)
@@ -160,6 +174,7 @@ internal class JourneyAccumulator(
         check(activeSinceNanos != null) { "Pause requires an active recording" }
         closeActiveInterval()
         pendingBoundary = SegmentBoundary.PAUSE
+        latestAcceleration = null
     }
 
     fun resume() {

@@ -23,6 +23,7 @@ import com.android.motionatlas.data.JourneyStatus
 import com.android.motionatlas.domain.Altitude
 import com.android.motionatlas.domain.AltitudeDatum
 import com.android.motionatlas.domain.FIX_GAP_NANOS
+import com.android.motionatlas.domain.JourneyMetrics
 import com.android.motionatlas.domain.LocationSample
 import com.android.motionatlas.domain.TransportMode
 import com.android.motionatlas.map.MapConsent
@@ -32,7 +33,9 @@ import com.android.motionatlas.tracking.LocationAccess
 import com.android.motionatlas.tracking.RecordingPhase
 import com.android.motionatlas.tracking.RecordingSnapshot
 import com.android.motionatlas.ui.theme.MotionAtlasTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import kotlin.math.abs
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -144,14 +147,19 @@ class AdaptiveLayoutTest {
     }
 
     @Test
-    fun recordingActionsStackForLargeFonts() {
+    fun bottomDockKeepsTabsAndDynamicRecordingControlsAccessibleAtLargeFonts() {
         compose.setContent {
             MotionAtlasTheme {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1.3f)) {
-                    Column(Modifier.width(280.dp)) {
-                        RecordingControls(
-                            LiveRecordingState(occupied = true, snapshot = RecordingSnapshot(phase = RecordingPhase.RECORDING)),
+                    Column(Modifier.width(320.dp)) {
+                        BottomDockBar(
+                            selectedTab = HomeTab.LIVE,
+                            onSelectTab = {},
+                            recordingState = LiveRecordingState(
+                                occupied = true,
+                                snapshot = RecordingSnapshot(phase = RecordingPhase.RECORDING),
+                            ),
                             canStart = false,
                             onStart = {},
                             onCommand = {},
@@ -161,19 +169,25 @@ class AdaptiveLayoutTest {
             }
         }
 
-        val pause = compose.onNodeWithText("Pause").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val stop = compose.onNodeWithText("Stop and save").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue("Recording actions should stack at this width: $pause / $stop", stop.top >= pause.bottom)
+        val live = compose.onNodeWithTag("tab_live").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val pause = compose.onNodeWithTag("recording_pause").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val stop = compose.onNodeWithTag("recording_stop").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val stats = compose.onNodeWithTag("tab_statistics").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("Pause should sit left of Stop: $pause / $stop", stop.left >= pause.right)
+        assertTrue("Dock controls should stay centered between tabs: $live / $pause / $stats", pause.left >= live.right && stats.left >= stop.right)
     }
 
     @Test
-    fun recordingActionsSitSideBySideOnAnOrdinaryPhone() {
+    fun centerRecordingDockSwitchesBetweenPlayPauseResumeAndStop() {
+        val state = mutableStateOf(LiveRecordingState(occupied = false))
         compose.setContent {
             MotionAtlasTheme {
                 Column(Modifier.width(360.dp)) {
-                    RecordingControls(
-                        LiveRecordingState(occupied = true, snapshot = RecordingSnapshot(phase = RecordingPhase.RECORDING)),
-                        canStart = false,
+                    BottomDockBar(
+                        selectedTab = HomeTab.ATLAS,
+                        onSelectTab = {},
+                        recordingState = state.value,
+                        canStart = true,
                         onStart = {},
                         onCommand = {},
                     )
@@ -181,9 +195,20 @@ class AdaptiveLayoutTest {
             }
         }
 
-        val pause = compose.onNodeWithText("Pause").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val stop = compose.onNodeWithText("Stop and save").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue("Pause and Stop should share a row: $pause / $stop", stop.left >= pause.right && stop.top < pause.bottom)
+        compose.onNodeWithTag("recording_start").assertIsDisplayed()
+        compose.onNodeWithTag("recording_stop").assertDoesNotExist()
+
+        compose.runOnUiThread {
+            state.value = LiveRecordingState(occupied = true, snapshot = RecordingSnapshot(phase = RecordingPhase.RECORDING))
+        }
+        compose.onNodeWithTag("recording_pause").assertIsDisplayed()
+        compose.onNodeWithTag("recording_stop").assertIsDisplayed()
+
+        compose.runOnUiThread {
+            state.value = LiveRecordingState(occupied = true, snapshot = RecordingSnapshot(phase = RecordingPhase.PAUSED))
+        }
+        compose.onNodeWithTag("recording_resume").assertIsDisplayed()
+        compose.onNodeWithTag("recording_stop").assertIsDisplayed()
     }
 
     @Test
@@ -235,6 +260,124 @@ class AdaptiveLayoutTest {
 
         val map = compose.onNodeWithTag("atlas_map").getUnclippedBoundsInRoot()
         assertTrue("Map collapsed under surrounding content: $map", map.bottom - map.top >= 240.dp)
+    }
+
+    @Test
+    fun liveDataDashboardShowsTelemetryWhenFreshAndHidesWhenStaleOrDisabled() {
+        val fix = LocationSample(
+            utcTimeMillis = 1_000,
+            elapsedRealtimeNanos = 0,
+            latitudeDegrees = 31.38524,
+            longitudeDegrees = 120.95162,
+            horizontalAccuracyMeters = 4.0,
+            speedMetersPerSecond = 10.0,
+            speedAccuracyMetersPerSecond = 0.5,
+            courseDegrees = 90.0,
+            altitude = Altitude(42.0, AltitudeDatum.WGS84_ELLIPSOID),
+        )
+        val now = mutableStateOf(0L)
+        compose.setContent {
+            MotionAtlasTheme {
+                Column(Modifier.width(360.dp)) {
+                    LiveDataDashboard(
+                        mode = TransportMode.ROAD,
+                        subtypeId = "car",
+                        device = DeviceLocationSettings(LocationAccess.PRECISE, providerEnabled = true, notificationsEnabled = true),
+                        fix = fix,
+                        speed = fix.speedMetersPerSecond,
+                        acceleration = 1.5,
+                        accepted = true,
+                        now = now.value,
+                        unit = SpeedUnit.KMH,
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("live_data_speed_value").assertIsDisplayed().assertTextEquals("36")
+        compose.onNodeWithTag("live_data_course_value").assertIsDisplayed().assertTextEquals("90° E")
+        compose.onNodeWithTag("live_data_altitude_value").assertIsDisplayed().assertTextEquals("42 m")
+        compose.onNodeWithTag("live_data_acceleration_value").assertIsDisplayed().assertTextEquals("+1.5 m/s²")
+        compose.onNodeWithTag("live_data_latitude_value").assertIsDisplayed().assertTextEquals("31.38524° N")
+        compose.onNodeWithTag("live_data_longitude_value").assertIsDisplayed().assertTextEquals("120.95162° E")
+
+        val courseBounds = compose.onNodeWithTag("live_data_course_card").getUnclippedBoundsInRoot()
+        val altitudeBounds = compose.onNodeWithTag("live_data_altitude_card").getUnclippedBoundsInRoot()
+        val accelBounds = compose.onNodeWithTag("live_data_acceleration_card").getUnclippedBoundsInRoot()
+        val accuracyBounds = compose.onNodeWithTag("live_data_accuracy_card").getUnclippedBoundsInRoot()
+        assertEquals(
+            "Course and altitude cards must match in height",
+            (courseBounds.bottom - courseBounds.top).value,
+            (altitudeBounds.bottom - altitudeBounds.top).value,
+            1f,
+        )
+        assertTrue(
+            "Acceleration and accuracy cards must match in height: $accelBounds / $accuracyBounds",
+            abs((accelBounds.bottom - accelBounds.top).value - (accuracyBounds.bottom - accuracyBounds.top).value) <= 1f,
+        )
+
+        compose.runOnUiThread { now.value = FIX_GAP_NANOS + 1 }
+        compose.onNodeWithTag("live_data_speed_value").assertTextEquals("—")
+        compose.onNodeWithTag("live_data_course_value").assertTextEquals("—")
+        compose.onNodeWithTag("live_data_altitude_value").assertTextEquals("—")
+        compose.onNodeWithTag("live_data_acceleration_value").assertTextEquals("—")
+        compose.onNodeWithTag("live_data_latitude_value").assertTextEquals("—")
+        compose.onNodeWithTag("live_data_longitude_value").assertTextEquals("—")
+    }
+
+    @Test
+    fun liveMapTelemetryCardShowsSpeedAltitudeAndRecordingTotalsWithoutDirection() {
+        val fix = LocationSample(
+            utcTimeMillis = 1_000,
+            elapsedRealtimeNanos = 0,
+            latitudeDegrees = 31.38524,
+            longitudeDegrees = 120.95162,
+            horizontalAccuracyMeters = 4.0,
+            speedMetersPerSecond = 25.0,
+            courseDegrees = 180.0,
+            altitude = Altitude(18.0, AltitudeDatum.WGS84_ELLIPSOID),
+        )
+        val recording = LiveRecordingState(
+            occupied = true,
+            snapshot = RecordingSnapshot(
+                phase = RecordingPhase.PAUSED,
+                metrics = JourneyMetrics(
+                    mode = TransportMode.RAIL,
+                    acceptedPoints = 20,
+                    segmentCount = 1,
+                    recordedDurationNanos = 125_000_000_000L,
+                    observedDurationNanos = 125_000_000_000L,
+                    measuredDistanceMeters = 3_450.0,
+                    maxSpeedMetersPerSecond = 30.0,
+                ),
+            ),
+        )
+        compose.setContent {
+            MotionAtlasTheme {
+                Column(Modifier.width(360.dp)) {
+                    LiveMapTelemetryCard(
+                        mode = TransportMode.RAIL,
+                        state = recording,
+                        device = DeviceLocationSettings(LocationAccess.PRECISE, providerEnabled = true, notificationsEnabled = true),
+                        fix = fix,
+                        speed = fix.speedMetersPerSecond,
+                        accepted = true,
+                        now = 0L,
+                        unit = SpeedUnit.KMH,
+                    )
+                }
+            }
+        }
+
+        val speed = compose.onNodeWithTag("live_map_speed_value").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val altitude = compose.onNodeWithTag("live_map_altitude_value").assertIsDisplayed().getUnclippedBoundsInRoot()
+        compose.onNodeWithTag("live_map_distance_value").assertIsDisplayed().assertTextEquals("3.45 km")
+        compose.onNodeWithTag("live_map_duration_value").assertIsDisplayed().assertTextEquals("0:02:05")
+        compose.onNodeWithText("Direction of travel").assertDoesNotExist()
+        compose.onNodeWithText("180° S").assertDoesNotExist()
+        assertTrue("Altitude should stack below Speed: $speed / $altitude", altitude.top >= speed.bottom)
+        val card = compose.onNodeWithTag("live_map_telemetry_card").getUnclippedBoundsInRoot()
+        assertTrue("Top-left vertical telemetry card should stay narrow: $card", (card.right - card.left) <= 160.dp)
     }
 
     private data class ReadingScenario(

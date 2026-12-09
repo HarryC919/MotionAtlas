@@ -4,9 +4,11 @@ import com.android.motionatlas.domain.FixRejection
 import com.android.motionatlas.domain.FixResult
 import com.android.motionatlas.domain.JourneyAccumulator
 import com.android.motionatlas.domain.JourneyMetrics
+import com.android.motionatlas.domain.LiveTrailBuffer
 import com.android.motionatlas.domain.LocationSample
 import com.android.motionatlas.domain.SegmentBoundary
 import com.android.motionatlas.domain.TrackPoint
+import com.android.motionatlas.domain.TrailPoint
 import java.util.Collections
 import java.util.EnumMap
 import java.util.UUID
@@ -287,6 +289,14 @@ internal class RecordingEngine(
             }
             is FixResult.Accepted -> {
                 active.latestPoint = result.point
+                active.liveTrail.add(
+                    TrailPoint(
+                        segmentOrdinal = result.point.segmentOrdinal,
+                        latitudeDegrees = result.point.sample.latitudeDegrees,
+                        longitudeDegrees = result.point.sample.longitudeDegrees,
+                    ),
+                )
+                active.liveTrailSnapshot = active.liveTrail.snapshot()
                 if (active.points.isEmpty()) active.firstPointQueuedAt = System.nanoTime()
                 active.points.add(result.point)
                 active.heldBatchHighWater = maxOf(active.heldBatchHighWater, active.points.size)
@@ -431,6 +441,8 @@ internal class RecordingEngine(
         metrics = active.finalMetrics ?: active.accumulator?.snapshot(),
         latestFix = active.latestFix,
         latestPoint = active.latestPoint,
+        latestAccelerationMetersPerSecondSquared = active.accumulator?.latestAccelerationMetersPerSecondSquared,
+        liveTrail = active.liveTrailSnapshot,
         failure = active.failure,
         diagnostics = RecordingDiagnostics(
             acquisitionThread = sourceState?.thread,
@@ -459,6 +471,8 @@ internal class RecordingEngine(
     private class Session(val header: RecordingHeader) {
         val sourceCounts = SourceCounts()
         val points = ArrayList<TrackPoint>(BATCH_SIZE)
+        val liveTrail = LiveTrailBuffer()
+        var liveTrailSnapshot: List<TrailPoint> = emptyList()
         var phase = RecordingPhase.STARTING
         var accumulator: JourneyAccumulator? = null
         var generation: Long? = null

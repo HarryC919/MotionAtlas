@@ -44,6 +44,7 @@ import com.android.motionatlas.data.JourneyRoute
 import com.android.motionatlas.data.JourneyStatus
 import com.android.motionatlas.domain.TransportMode
 import com.android.motionatlas.map.MapConsent
+import com.android.motionatlas.map.MapCornerButton
 import com.android.motionatlas.map.MapRoute
 import com.android.motionatlas.map.RouteMap
 import com.android.motionatlas.tracking.LiveRecording
@@ -57,6 +58,8 @@ internal fun AtlasScreen(
     consent: MapConsent,
     speedUnitPreferences: SpeedUnitPreferences,
     onOpenJourney: (String) -> Unit,
+    fullscreen: Boolean = false,
+    onFullscreenChanged: (Boolean) -> Unit = {},
 ) {
     val unitOverrides by speedUnitPreferences.units.collectAsState()
     var mode by rememberSaveable { mutableStateOf<TransportMode?>(null) }
@@ -75,6 +78,8 @@ internal fun AtlasScreen(
         period = period,
         onMode = { mode = it },
         onPeriod = { period = it },
+        fullscreen = fullscreen,
+        onFullscreenChanged = onFullscreenChanged,
         onRetry = { retry++ },
         distanceUnit = { journeyDistanceUnit(it, speedUnitPreferences, unitOverrides) },
     )
@@ -90,6 +95,8 @@ internal fun AtlasContent(
     onMode: (TransportMode?) -> Unit,
     onPeriod: (JourneyPeriod) -> Unit,
     modifier: Modifier = Modifier,
+    fullscreen: Boolean = false,
+    onFullscreenChanged: (Boolean) -> Unit = {},
     onRetry: () -> Unit = {},
     distanceUnit: (JourneyEntity) -> DistanceUnit = { DistanceUnit.KILOMETER },
 ) {
@@ -99,46 +106,54 @@ internal fun AtlasContent(
     val routes = atlas?.routes.orEmpty()
     val mapRoutes = remember(routes, darkTheme) { routes.map { it.mapRoute(darkTheme) } }
 
+    val scrollState = rememberScrollState()
     BoxWithConstraints(modifier.fillMaxSize()) {
         // Tall screens keep the map fixed and scroll only the route list, so map drags never scroll the page.
         // Short or font-scaled screens scroll as a whole while the map keeps a usable height.
+        // Keeping one AtlasMap call site across fullscreen toggles avoids recreating TextureMapView.
         val tall = maxHeight >= 560.dp
         val listMaxHeight = maxHeight * 0.32f
         val mapHeight = (maxHeight * 0.55f).coerceAtLeast(260.dp)
-        val header: @Composable () -> Unit = {
-            JourneyFilters(mode, period, onMode = onMode, onPeriod = onPeriod)
-            AtlasLegend(mode, darkTheme)
-        }
-        val status: @Composable () -> Unit = { AtlasStatus(result, routes.isEmpty(), atlas?.hasMore == true, routes.any { it.simplified }, onRetry) }
-        if (tall) {
-            Column(
-                Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                header()
-                AtlasMap(mapRoutes, consent, onOpenJourney, Modifier.weight(1f).heightIn(min = 280.dp))
-                status()
-                if (routes.isNotEmpty()) {
-                    LazyColumn(
-                        Modifier.fillMaxWidth().heightIn(max = listMaxHeight),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(routes, key = { it.journey.id }) { route ->
-                            AtlasRouteRow(route.journey, dateFormat, distanceUnit(route.journey), darkTheme) { onOpenJourney(route.journey.id) }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (!fullscreen && !tall) Modifier.verticalScroll(scrollState) else Modifier)
+                .then(if (fullscreen) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 8.dp)),
+            verticalArrangement = if (fullscreen) Arrangement.Top else Arrangement.spacedBy(8.dp),
+        ) {
+            if (!fullscreen) {
+                JourneyFilters(mode, period, onMode = onMode, onPeriod = onPeriod)
+                AtlasLegend(mode, darkTheme)
+            }
+            AtlasMap(
+                routes = mapRoutes,
+                consent = consent,
+                onOpenJourney = onOpenJourney,
+                fullscreen = fullscreen,
+                onToggleFullscreen = { onFullscreenChanged(!fullscreen) },
+                modifier = if (fullscreen || tall) {
+                    Modifier.weight(1f).then(if (fullscreen) Modifier else Modifier.heightIn(min = 280.dp))
+                } else {
+                    Modifier.height(mapHeight)
+                },
+            )
+            if (!fullscreen) {
+                AtlasStatus(result, routes.isEmpty(), atlas?.hasMore == true, routes.any { it.simplified }, onRetry)
+                if (tall) {
+                    if (routes.isNotEmpty()) {
+                        LazyColumn(
+                            Modifier.fillMaxWidth().heightIn(max = listMaxHeight),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(routes, key = { it.journey.id }) { route ->
+                                AtlasRouteRow(route.journey, dateFormat, distanceUnit(route.journey), darkTheme) { onOpenJourney(route.journey.id) }
+                            }
                         }
                     }
-                }
-            }
-        } else {
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                header()
-                AtlasMap(mapRoutes, consent, onOpenJourney, Modifier.height(mapHeight))
-                status()
-                for (route in routes) {
-                    AtlasRouteRow(route.journey, dateFormat, distanceUnit(route.journey), darkTheme) { onOpenJourney(route.journey.id) }
+                } else {
+                    for (route in routes) {
+                        AtlasRouteRow(route.journey, dateFormat, distanceUnit(route.journey), darkTheme) { onOpenJourney(route.journey.id) }
+                    }
                 }
             }
         }
@@ -146,8 +161,29 @@ internal fun AtlasContent(
 }
 
 @Composable
-private fun AtlasMap(routes: List<MapRoute>, consent: MapConsent, onOpenJourney: (String) -> Unit, modifier: Modifier) {
-    RouteMap(routes, consent, modifier.fillMaxWidth().testTag("atlas_map"), onRouteClick = onOpenJourney)
+private fun AtlasMap(
+    routes: List<MapRoute>,
+    consent: MapConsent,
+    onOpenJourney: (String) -> Unit,
+    fullscreen: Boolean,
+    onToggleFullscreen: () -> Unit,
+    modifier: Modifier,
+) {
+    RouteMap(
+        routes = routes,
+        consent = consent,
+        modifier = modifier.fillMaxWidth().testTag("atlas_map"),
+        onRouteClick = onOpenJourney,
+        fullscreen = fullscreen,
+        topEndAction = {
+            MapCornerButton(
+                icon = if (fullscreen) AppIcons.fullscreenExit else AppIcons.fullscreenEnter,
+                contentDescription = stringResource(if (fullscreen) R.string.map_exit_fullscreen else R.string.map_enter_fullscreen),
+                onClick = onToggleFullscreen,
+                modifier = Modifier.testTag(if (fullscreen) "map_exit_fullscreen" else "atlas_map_fullscreen"),
+            )
+        },
+    )
 }
 
 @Composable
