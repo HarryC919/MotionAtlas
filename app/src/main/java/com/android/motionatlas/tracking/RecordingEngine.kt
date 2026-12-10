@@ -288,6 +288,7 @@ internal class RecordingEngine(
                 active.rejectionCounts[result.reason] = (active.rejectionCounts[result.reason] ?: 0L) + 1L
             }
             is FixResult.Accepted -> {
+                if (active.firstPoint == null) active.firstPoint = result.point
                 active.latestPoint = result.point
                 active.liveTrail.add(
                     TrailPoint(
@@ -440,6 +441,7 @@ internal class RecordingEngine(
         sourceAvailable = sourceState?.cleanupBlocked != true,
         metrics = active.finalMetrics ?: active.accumulator?.snapshot(),
         latestFix = active.latestFix,
+        firstPoint = active.firstPoint,
         latestPoint = active.latestPoint,
         latestAccelerationMetersPerSecondSquared = active.accumulator?.latestAccelerationMetersPerSecondSquared,
         liveTrail = active.liveTrailSnapshot,
@@ -479,6 +481,7 @@ internal class RecordingEngine(
         var requestedRevision = 0L
         var lastOrdinal = 0L
         var latestFix: LocationSample? = null
+        var firstPoint: TrackPoint? = null
         var latestPoint: TrackPoint? = null
         var firstPointQueuedAt = 0L
         var flushRequested = false

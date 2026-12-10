@@ -133,4 +133,45 @@ class JourneyHistoryTest {
         compose.onNodeWithTag("journeys_show_more").performClick()
         compose.runOnIdle { assertTrue(requested) }
     }
+
+    @Test
+    fun historyRowsDisplayDistinctAndMatchingPlacesCleanly() {
+        val intercity = JourneyEntity(
+            id = "intercity",
+            modeId = "rail",
+            subtypeId = "high_speed_rail",
+            source = JourneySource.LIVE,
+            startedAtUtcMillis = 2_000,
+            checkpointAtUtcMillis = 3_000,
+            status = JourneyStatus.SAVED,
+            endedAtUtcMillis = 3_000,
+            acceptedPoints = 20,
+            segmentCount = 1,
+            recordedDurationNanos = 1_000_000_000,
+            observedDurationNanos = 1_000_000_000,
+            measuredDistanceMeters = 50_000.0,
+            startPlace = "Kunshan, Jiangsu, China",
+            endPlace = "Shanghai, China",
+        )
+        val local = intercity.copy(
+            id = "local",
+            startedAtUtcMillis = 1_000,
+            startPlace = "Los Angeles, CA, US",
+            endPlace = "Los Angeles, CA, US",
+        )
+        compose.setContent {
+            MotionAtlasTheme {
+                JourneyHistoryContent(
+                    result = Result.success(JourneyPage(listOf(intercity, local), hasMore = false)),
+                    onSelect = {},
+                    onGoLive = {},
+                    onRetry = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Kunshan, Jiangsu, China → Shanghai, China").assertExists()
+        compose.onNodeWithText("Los Angeles, CA, US").assertExists()
+        compose.onNodeWithText("Los Angeles, CA, US → Los Angeles, CA, US").assertDoesNotExist()
+    }
 }

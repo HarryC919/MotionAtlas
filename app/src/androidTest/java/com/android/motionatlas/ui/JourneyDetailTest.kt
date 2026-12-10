@@ -7,7 +7,10 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.motionatlas.data.JourneyEntity
 import com.android.motionatlas.data.JourneyRoute
@@ -20,6 +23,7 @@ import com.android.motionatlas.ui.theme.MotionAtlasTheme
 import java.text.DateFormat
 import java.util.UUID
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -95,6 +99,58 @@ class JourneyDetailTest {
         compose.onNodeWithTag("journey_metric_top_speed").assertTextEquals("19.4 kn")
         compose.runOnUiThread { preferences.setUnit(TransportMode.WATER, "ferry", SpeedUnit.MPH) }
         compose.onNodeWithTag("journey_metric_top_speed").assertTextEquals("22.4 mph")
+    }
+
+    @Test
+    fun startAndEndPlacesAppearInDetailAndAreEditableInDialog() {
+        val sample = journey("rail", "high_speed_rail").copy(
+            acceptedPoints = 4,
+            segmentCount = 1,
+            startPlace = "Kunshan, Jiangsu, China",
+            endPlace = "Shanghai, China",
+        )
+        renderDetail(sample)
+
+        compose.onNodeWithTag("journey_detail_places").assertTextEquals("Kunshan, Jiangsu, China → Shanghai, China")
+        compose.onNodeWithTag("journey_detail_start_place").performScrollTo().assertTextEquals("Start: Kunshan, Jiangsu, China")
+        compose.onNodeWithTag("journey_detail_end_place").performScrollTo().assertTextEquals("End: Shanghai, China")
+    }
+
+    @Test
+    fun editDialogSupportsManualPlaceEditingAndGpsDetection() {
+        var saved: List<String>? = null
+        val sample = journey("air", "commercial_flight").copy(
+            acceptedPoints = 10,
+            segmentCount = 1,
+            name = "Transpacific",
+            startPlace = "Shanghai, China",
+            endPlace = "",
+        )
+        compose.setContent {
+            MotionAtlasTheme {
+                EditJourneyDialog(
+                    journey = sample,
+                    busy = false,
+                    failed = false,
+                    onDismiss = {},
+                    onDetectPlaces = { "Kunshan, Jiangsu, China" to "Los Angeles, CA, US" },
+                    onSave = { name, notes, start, end -> saved = listOf(name, notes, start, end) },
+                )
+            }
+        }
+
+        compose.onNodeWithTag("edit_journey_detect_places").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("edit_journey_end_place").performScrollTo().performTextClearance()
+        compose.onNodeWithTag("edit_journey_end_place").performTextInput("San Francisco, CA, US")
+        compose.onNodeWithText("Save changes").performClick()
+
+        compose.runOnIdle {
+            assertEquals(
+                listOf("Transpacific", "", "Kunshan, Jiangsu, China", "San Francisco, CA, US"),
+                saved,
+            )
+        }
     }
 
     private fun renderDetail(journey: JourneyEntity, profile: List<ProfileSample> = emptyList()) {

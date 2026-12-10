@@ -55,11 +55,13 @@ class RecordingEngineTest {
         val id = h.start()
         h.send(listOf(100))
         val first = h.await { it.metrics?.acceptedPoints == 1L }
+        assertEquals(MILLISECONDS.toNanos(100), first.firstPoint?.sample?.elapsedRealtimeNanos)
         assertEquals(MILLISECONDS.toNanos(100), first.latestPoint?.sample?.elapsedRealtimeNanos)
         h.advanceTo(200)
         assertEquals(Submission.QUEUED, h.engine.pause(id))
         val paused = h.await { it.phase == RecordingPhase.PAUSED && it.diagnostics.committedPoints == 1L }
         assertNull(paused.generation)
+        assertEquals(MILLISECONDS.toNanos(100), paused.firstPoint?.sample?.elapsedRealtimeNanos)
 
         h.advanceTo(400)
         assertEquals(Submission.QUEUED, h.engine.resume(id))
@@ -67,11 +69,13 @@ class RecordingEngineTest {
         assertNotEquals(h.firstGeneration, resumed.generation)
         assertNull(resumed.latestFix)
         assertNull(resumed.latestPoint)
+        assertEquals(MILLISECONDS.toNanos(100), resumed.firstPoint?.sample?.elapsedRealtimeNanos)
         h.send(listOf(500), subscriptionIndex = 0)
         h.send(listOf(600), subscriptionIndex = 1)
         h.await { it.diagnostics.staleFixes == 1L && it.metrics?.acceptedPoints == 2L }
         assertEquals(Submission.QUEUED, h.engine.stop(id))
         val saved = h.await { it.phase == RecordingPhase.SAVED }
+        assertEquals(MILLISECONDS.toNanos(100), saved.firstPoint?.sample?.elapsedRealtimeNanos)
         assertEquals(2, saved.metrics?.segmentCount)
         assertEquals(SegmentBoundary.PAUSE, h.store.snapshot().points.last().boundary)
     }

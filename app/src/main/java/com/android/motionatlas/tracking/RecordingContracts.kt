@@ -115,6 +115,7 @@ internal data class RecordingSnapshot(
     val sourceAvailable: Boolean = true,
     val metrics: JourneyMetrics? = null,
     val latestFix: LocationSample? = null,
+    val firstPoint: TrackPoint? = null,
     val latestPoint: TrackPoint? = null,
     val latestAccelerationMetersPerSecondSquared: Double? = null,
     val liveTrail: List<TrailPoint> = emptyList(),

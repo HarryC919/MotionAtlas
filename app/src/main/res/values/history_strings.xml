@@ -4,6 +4,17 @@
     <string name="journey_edit">Edit details</string>
     <string name="journey_edit_title">Edit journey</string>
     <string name="journey_name_field">Name</string>
+    <string name="journey_start_place_field">Start location</string>
+    <string name="journey_end_place_field">End location</string>
+    <string name="journey_place_placeholder">City, state/province, country</string>
+    <string name="journey_detect_places">Detect from GPS</string>
+    <string name="journey_detecting_places">Detecting locations…</string>
+    <string name="journey_detect_places_failed">Locations could not be detected. Enter them manually.</string>
+    <string name="journey_route_places">%1$s → %2$s</string>
+    <string name="journey_place_from">From %1$s</string>
+    <string name="journey_place_to">To %1$s</string>
+    <string name="journey_start_place">Start: %1$s</string>
+    <string name="journey_end_place">End: %1$s</string>
     <string name="journey_notes">Notes</string>
     <string name="journey_details">Journey details</string>
     <string name="journey_no_fixes_detail">Distance, observed duration, and top speed are unavailable.</string>

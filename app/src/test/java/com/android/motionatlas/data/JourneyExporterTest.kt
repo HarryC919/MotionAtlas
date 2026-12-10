@@ -119,4 +119,17 @@ class JourneyExporterTest {
         assertTrue(name.endsWith(".gpx"))
         assertFalse(name.contains("<") || name.contains("&"))
     }
+
+    @Test
+    fun gpxIncludesEscapedStartAndEndPlacesWhenPresent() {
+        val output = StringWriter()
+        val withPlaces = journey.copy(
+            startPlace = "Kunshan, Jiangsu, China",
+            endPlace = "Los Angeles & Orange, CA, US",
+        )
+        JourneyExporter.write(withPlaces, ExportFormat.GPX, output) { emit -> emit(points) }
+        val gpx = output.toString()
+        assertTrue(gpx.contains("Start: Kunshan, Jiangsu, China."))
+        assertTrue(gpx.contains("End: Los Angeles &amp; Orange, CA, US."))
+    }
 }

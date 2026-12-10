@@ -212,10 +212,18 @@ internal class JourneyAccumulator(
     }
 }
 
-private fun greatCircleDistanceMeters(from: LocationSample, to: LocationSample): Double {
-    val fromLatitude = Math.toRadians(from.latitudeDegrees)
-    val toLatitude = Math.toRadians(to.latitudeDegrees)
-    val longitudeDelta = (to.longitudeDegrees - from.longitudeDegrees + 540.0) % 360.0 - 180.0
+private fun greatCircleDistanceMeters(from: LocationSample, to: LocationSample): Double =
+    greatCircleDistanceMeters(from.latitudeDegrees, from.longitudeDegrees, to.latitudeDegrees, to.longitudeDegrees)
+
+internal fun greatCircleDistanceMeters(
+    fromLatitudeDegrees: Double,
+    fromLongitudeDegrees: Double,
+    toLatitudeDegrees: Double,
+    toLongitudeDegrees: Double,
+): Double {
+    val fromLatitude = Math.toRadians(fromLatitudeDegrees)
+    val toLatitude = Math.toRadians(toLatitudeDegrees)
+    val longitudeDelta = (toLongitudeDegrees - fromLongitudeDegrees + 540.0) % 360.0 - 180.0
     val latTerm = sin((toLatitude - fromLatitude) / 2.0)
     val lonTerm = sin(Math.toRadians(longitudeDelta) / 2.0)
     val haversine = latTerm * latTerm + cos(fromLatitude) * cos(toLatitude) * lonTerm * lonTerm

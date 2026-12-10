@@ -1,0 +1,264 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "9365d4049b8adf1a24b20a45ee926baf",
+    "entities": [
+      {
+        "tableName": "journeys",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `modeId` TEXT NOT NULL, `subtypeId` TEXT NOT NULL, `source` TEXT NOT NULL, `startedAtUtcMillis` INTEGER NOT NULL, `checkpointAtUtcMillis` INTEGER NOT NULL, `status` TEXT NOT NULL, `endedAtUtcMillis` INTEGER, `acceptedPoints` INTEGER NOT NULL, `segmentCount` INTEGER NOT NULL, `recordedDurationNanos` INTEGER NOT NULL, `observedDurationNanos` INTEGER NOT NULL, `measuredDistanceMeters` REAL, `maxSpeedMetersPerSecond` REAL, `acquisitionDrops` INTEGER NOT NULL, `storageBackpressureDrops` INTEGER NOT NULL, `metricsVersion` INTEGER NOT NULL, `name` TEXT, `notes` TEXT, `startPlace` TEXT, `endPlace` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "modeId",
+            "columnName": "modeId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "subtypeId",
+            "columnName": "subtypeId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "source",
+            "columnName": "source",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedAtUtcMillis",
+            "columnName": "startedAtUtcMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "checkpointAtUtcMillis",
+            "columnName": "checkpointAtUtcMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endedAtUtcMillis",
+            "columnName": "endedAtUtcMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "acceptedPoints",
+            "columnName": "acceptedPoints",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "segmentCount",
+            "columnName": "segmentCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recordedDurationNanos",
+            "columnName": "recordedDurationNanos",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "observedDurationNanos",
+            "columnName": "observedDurationNanos",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "measuredDistanceMeters",
+            "columnName": "measuredDistanceMeters",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "maxSpeedMetersPerSecond",
+            "columnName": "maxSpeedMetersPerSecond",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "acquisitionDrops",
+            "columnName": "acquisitionDrops",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "storageBackpressureDrops",
+            "columnName": "storageBackpressureDrops",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "metricsVersion",
+            "columnName": "metricsVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "notes",
+            "columnName": "notes",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "startPlace",
+            "columnName": "startPlace",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "endPlace",
+            "columnName": "endPlace",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_journeys_source_startedAtUtcMillis",
+            "unique": false,
+            "columnNames": [
+              "source",
+              "startedAtUtcMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_journeys_source_startedAtUtcMillis` ON `${TABLE_NAME}` (`source`, `startedAtUtcMillis`)"
+          }
+        ]
+      },
+      {
+        "tableName": "track_points",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`journeyId` TEXT NOT NULL, `sequence` INTEGER NOT NULL, `segmentOrdinal` INTEGER NOT NULL, `boundary` TEXT, `utcTimeMillis` INTEGER NOT NULL, `elapsedRealtimeNanos` INTEGER NOT NULL, `latitudeDegrees` REAL NOT NULL, `longitudeDegrees` REAL NOT NULL, `horizontalAccuracyMeters` REAL, `courseDegrees` REAL, `altitudeMeters` REAL, `altitudeDatumId` TEXT, `speedMetersPerSecond` REAL, `speedSource` TEXT, `speedAccuracyMetersPerSecond` REAL, PRIMARY KEY(`journeyId`, `sequence`), FOREIGN KEY(`journeyId`) REFERENCES `journeys`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "journeyId",
+            "columnName": "journeyId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sequence",
+            "columnName": "sequence",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "segmentOrdinal",
+            "columnName": "segmentOrdinal",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "boundary",
+            "columnName": "boundary",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "utcTimeMillis",
+            "columnName": "utcTimeMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "elapsedRealtimeNanos",
+            "columnName": "elapsedRealtimeNanos",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "latitudeDegrees",
+            "columnName": "latitudeDegrees",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "longitudeDegrees",
+            "columnName": "longitudeDegrees",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "horizontalAccuracyMeters",
+            "columnName": "horizontalAccuracyMeters",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "courseDegrees",
+            "columnName": "courseDegrees",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "altitudeMeters",
+            "columnName": "altitudeMeters",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "altitudeDatumId",
+            "columnName": "altitudeDatumId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "speedMetersPerSecond",
+            "columnName": "speedMetersPerSecond",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "speedSource",
+            "columnName": "speedSource",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "speedAccuracyMetersPerSecond",
+            "columnName": "speedAccuracyMetersPerSecond",
+            "affinity": "REAL"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "journeyId",
+            "sequence"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "table": "journeys",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "journeyId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '9365d4049b8adf1a24b20a45ee926baf')"
+    ]
+  }
+}

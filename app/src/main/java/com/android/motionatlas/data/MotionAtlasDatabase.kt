@@ -44,6 +44,8 @@ internal data class JourneyEntity(
     val metricsVersion: Int = 1,
     val name: String? = null,
     val notes: String? = null,
+    val startPlace: String? = null,
+    val endPlace: String? = null,
 )
 
 @Entity(
@@ -231,11 +233,53 @@ internal interface JourneyDao {
     )
     fun profileSamples(id: String, lastSequence: Long, step: Long, prefixLimit: Int): List<ProfileSample>
 
+    @Query(
+        """
+        SELECT segmentOrdinal, latitudeDegrees, longitudeDegrees
+        FROM track_points WHERE journeyId = :id
+        ORDER BY sequence ASC LIMIT 1
+        """,
+    )
+    fun firstCoordinate(id: String): TrackCoordinate?
+
+    @Query(
+        """
+        SELECT segmentOrdinal, latitudeDegrees, longitudeDegrees
+        FROM track_points WHERE journeyId = :id
+        ORDER BY sequence DESC LIMIT 1
+        """,
+    )
+    fun lastCoordinate(id: String): TrackCoordinate?
+
     @Query("UPDATE journeys SET status = 'INTERRUPTED', endedAtUtcMillis = checkpointAtUtcMillis WHERE status = 'OPEN'")
     fun recoverInterrupted(): Int
 
-    @Query("UPDATE journeys SET name = :name, notes = :notes WHERE id = :id AND source = 'LIVE' AND status <> 'OPEN'")
-    fun updateLiveDetails(id: String, name: String?, notes: String?): Int
+    @Query(
+        """
+        UPDATE journeys
+        SET name = :name, notes = :notes, startPlace = :startPlace, endPlace = :endPlace
+        WHERE id = :id AND source = 'LIVE' AND status <> 'OPEN'
+        """,
+    )
+    fun updateLiveDetails(
+        id: String,
+        name: String?,
+        notes: String?,
+        startPlace: String?,
+        endPlace: String?,
+    ): Int
+
+    @Query(
+        """
+        UPDATE journeys
+        SET startPlace = COALESCE(startPlace, :startPlace),
+            endPlace = COALESCE(endPlace, :endPlace)
+        WHERE id = :id AND source = 'LIVE' AND status <> 'OPEN'
+          AND ((startPlace IS NULL AND :startPlace IS NOT NULL)
+            OR (endPlace IS NULL AND :endPlace IS NOT NULL))
+        """,
+    )
+    fun fillMissingLivePlaces(id: String, startPlace: String?, endPlace: String?): Int
 
     @Query("DELETE FROM journeys WHERE id = :id AND source = :source AND status <> 'OPEN'")
     fun deleteClosed(id: String, source: JourneySource): Int
@@ -252,8 +296,11 @@ internal interface JourneyDao {
 
 @Database(
     entities = [JourneyEntity::class, TrackPointEntity::class],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    version = 3,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 2, to = 3),
+    ],
 )
 internal abstract class MotionAtlasDatabase : RoomDatabase() {
     abstract fun journeys(): JourneyDao

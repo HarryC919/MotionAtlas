@@ -262,6 +262,9 @@ private fun AtlasRouteRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                journeyPlaceSummary(journey.startPlace, journey.endPlace)?.let { places ->
+                    PlaceSummaryRow(places, maxLines = 1)
+                }
                 if (journey.status == JourneyStatus.INTERRUPTED) {
                     StatusBadge(stringResource(R.string.recording_interrupted), StatusTone.WARNING)
                 }

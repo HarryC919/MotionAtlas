@@ -44,16 +44,35 @@ class JourneyHistoryStoreTest {
         assertEquals(2L, original.acceptedPoints)
         assertNull(original.name)
         assertNull(original.notes)
+        assertNull(original.startPlace)
+        assertNull(original.endPlace)
         val points = dao.points("legacy", 0, 4)
         assertEquals(listOf(1L, 2L), points.map { it.sequence })
 
-        assertEquals(1, dao.updateLiveDetails("legacy", "Field test", "Synthetic notes"))
+        assertEquals(
+            1,
+            dao.updateLiveDetails(
+                "legacy",
+                "Field test",
+                "Synthetic notes",
+                "Kunshan, Jiangsu, China",
+                "Los Angeles, CA, US",
+            ),
+        )
         database.close()
         database = MotionAtlasDatabase.open(context, databaseName)
         val reopened = database.journeys()
-        assertEquals(original.copy(name = "Field test", notes = "Synthetic notes"), reopened.find("legacy"))
+        assertEquals(
+            original.copy(
+                name = "Field test",
+                notes = "Synthetic notes",
+                startPlace = "Kunshan, Jiangsu, China",
+                endPlace = "Los Angeles, CA, US",
+            ),
+            reopened.find("legacy"),
+        )
         assertEquals(points, reopened.points("legacy", 0, 4))
-        assertEquals(1, reopened.updateLiveDetails("legacy", null, null))
+        assertEquals(1, reopened.updateLiveDetails("legacy", null, null, null, null))
         assertEquals(original, reopened.find("legacy"))
     }
 
@@ -145,9 +164,16 @@ class JourneyHistoryStoreTest {
         listOf(open, simulated, interrupted, journey("saved")).forEach(dao::insert)
         dao.insertPoints(listOf(point("saved"), point("interrupted"), point("simulated")))
 
-        assertEquals(0, dao.updateLiveDetails("open", "Unexpected", "Pending"))
-        assertEquals(0, dao.updateLiveDetails("simulated", "Unexpected", "Synthetic"))
-        assertEquals(1, dao.updateLiveDetails("interrupted", "Interrupted walk", null))
+        assertEquals(0, dao.updateLiveDetails("open", "Unexpected", "Pending", "Start", "End"))
+        assertEquals(0, dao.updateLiveDetails("simulated", "Unexpected", "Synthetic", "Start", "End"))
+        assertEquals(0, dao.fillMissingLivePlaces("open", "Start", "End"))
+        assertEquals(0, dao.fillMissingLivePlaces("simulated", "Start", "End"))
+        assertEquals(1, dao.updateLiveDetails("interrupted", "Interrupted walk", null, "Kunshan, Jiangsu, China", null))
+        assertEquals(1, dao.fillMissingLivePlaces("interrupted", "Ignored start", "Shanghai, China"))
+        val updatedInterrupted = requireNotNull(dao.find("interrupted"))
+        assertEquals("Kunshan, Jiangsu, China", updatedInterrupted.startPlace)
+        assertEquals("Shanghai, China", updatedInterrupted.endPlace)
+        assertEquals(0, dao.fillMissingLivePlaces("interrupted", "Ignored", "Also ignored"))
         assertEquals(0, dao.deleteClosed("open", JourneySource.LIVE))
         assertEquals(0, dao.deleteClosed("simulated", JourneySource.LIVE))
         assertNull(dao.clearLiveHistory())
@@ -162,6 +188,28 @@ class JourneyHistoryStoreTest {
         assertTrue(dao.points("saved", 0, 4).isEmpty())
         assertEquals(simulated, dao.find("simulated"))
         assertEquals(1, dao.points("simulated", 0, 4).size)
+    }
+
+    @Test
+    fun firstAndLastCoordinateQueriesReturnOrderedTrackEndpoints() {
+        val dao = database.journeys()
+        dao.insert(journey("route"))
+        dao.insertPoints(
+            listOf(
+                point("route").copy(sequence = 1, latitudeDegrees = 31.3851, longitudeDegrees = 120.9812),
+                point("route").copy(sequence = 2, latitudeDegrees = 31.3000, longitudeDegrees = 121.2000),
+                point("route").copy(sequence = 3, latitudeDegrees = 31.2304, longitudeDegrees = 121.4737),
+            ),
+        )
+
+        val first = requireNotNull(dao.firstCoordinate("route"))
+        val last = requireNotNull(dao.lastCoordinate("route"))
+        assertEquals(31.3851, first.latitudeDegrees, 0.0)
+        assertEquals(120.9812, first.longitudeDegrees, 0.0)
+        assertEquals(31.2304, last.latitudeDegrees, 0.0)
+        assertEquals(121.4737, last.longitudeDegrees, 0.0)
+        assertNull(dao.firstCoordinate("missing"))
+        assertNull(dao.lastCoordinate("missing"))
     }
 
     private fun createVersionOneDatabase() {

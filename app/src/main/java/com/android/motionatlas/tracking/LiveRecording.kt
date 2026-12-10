@@ -29,12 +29,18 @@ import com.android.motionatlas.data.RoomJourneyStore
 import com.android.motionatlas.data.route
 import com.android.motionatlas.domain.FIX_GAP_NANOS
 import com.android.motionatlas.domain.TransportMode
+import com.android.motionatlas.domain.normalizeEditablePlace
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -55,10 +61,15 @@ internal data class LiveRecordingState(
     val requestedJourneyId: UUID? = null,
     /** The journey the last finished session wrote, kept so Live can link to it until dismissed. */
     val finishedJourneyId: UUID? = null,
+    val finishedStartPlace: String? = null,
+    val finishedEndPlace: String? = null,
 )
 
 /** Main owns the service lease. The engine keeps sole ownership of recording state. */
-internal class LiveRecording(private val context: MotionAtlasApplication) {
+internal class LiveRecording(
+    private val context: MotionAtlasApplication,
+    private val placeResolver: PlaceResolver = AndroidPlaceResolver(context),
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val location = LiveLocation(context, scope)
     private val database by lazy { MotionAtlasDatabase.open(context, "motionatlas-live.db") }
@@ -73,6 +84,11 @@ internal class LiveRecording(private val context: MotionAtlasApplication) {
     private var request: RecordingSpec? = null
     private var engine: RecordingEngine? = null
     private var mirror: Job? = null
+    private var startPlaceSessionId: UUID? = null
+    private var startPlaceCoordinate: PlaceCoordinate? = null
+    private var startPlaceJob: Deferred<String?>? = null
+    private val finishPlaceJobs = ConcurrentHashMap<String, Job>()
+    private val manuallyEditedJourneys = ConcurrentHashMap.newKeySet<String>()
 
     init {
         scope.launch {
@@ -139,12 +155,34 @@ internal class LiveRecording(private val context: MotionAtlasApplication) {
             error("The new recording engine refused its start request")
         }
         engine = active
+        startPlaceJob?.cancel()
+        startPlaceSessionId = id
+        startPlaceCoordinate = null
+        startPlaceJob = null
         mirror = scope.launch {
             active.state.collect { snapshot ->
                 if (snapshot.phase != RecordingPhase.IDLE && snapshot.phase != RecordingPhase.CLOSED) {
                     val previous = state.value
                     val pending = previous.pendingCommand?.takeIf { it.isAwaiting(snapshot.phase) }
                     mutableState.value = previous.copy(snapshot = snapshot, pendingCommand = pending)
+                    if (startPlaceJob == null) {
+                        snapshot.firstPoint?.let { first ->
+                            val coordinate = PlaceCoordinate(
+                                latitudeDegrees = first.sample.latitudeDegrees,
+                                longitudeDegrees = first.sample.longitudeDegrees,
+                            )
+                            startPlaceCoordinate = coordinate
+                            startPlaceJob = scope.async(Dispatchers.IO) {
+                                try {
+                                    placeResolver.resolve(coordinate)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            }
+                        }
+                    }
                     // The engine releases GPS while paused, so the visible preview supplies live speed then.
                     location.setRecording(snapshot.phase != RecordingPhase.PAUSED)
                 }
@@ -199,11 +237,103 @@ internal class LiveRecording(private val context: MotionAtlasApplication) {
             mirror?.cancel()
             mirror = null
             engine = null
+            val capturedStartSessionId = startPlaceSessionId
+            val capturedStartCoordinate = startPlaceCoordinate
+            val capturedStartJob = startPlaceJob
+            startPlaceSessionId = null
+            startPlaceCoordinate = null
+            startPlaceJob = null
             val finishedId = state.value.requestedJourneyId.takeIf { phase != RecordingPhase.ERROR }
             mutableState.value = LiveRecordingState(snapshot = completed.copy(phase = phase), finishedJourneyId = finishedId)
             location.setRecording(false)
             historyRevision.update { it + 1 }
+            if (finishedId != null) {
+                launchFinishPlaceResolution(
+                    finishedId = finishedId,
+                    capturedStartSessionId = capturedStartSessionId,
+                    capturedStartCoordinate = capturedStartCoordinate,
+                    capturedStartJob = capturedStartJob,
+                )
+            } else {
+                capturedStartJob?.cancel()
+            }
         }
+    }
+
+    private fun launchFinishPlaceResolution(
+        finishedId: UUID,
+        capturedStartSessionId: UUID?,
+        capturedStartCoordinate: PlaceCoordinate?,
+        capturedStartJob: Deferred<String?>?,
+    ) {
+        val id = finishedId.toString()
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val (first, last) = try {
+                    accessHistory("journey endpoints") { dao ->
+                        dao.firstCoordinate(id) to dao.lastCoordinate(id)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    capturedStartJob?.cancel()
+                    return@launch
+                }
+                if (first == null && last == null) {
+                    capturedStartJob?.cancel()
+                    return@launch
+                }
+                val startCoordinate = first?.let { PlaceCoordinate(it.latitudeDegrees, it.longitudeDegrees) }
+                    ?: capturedStartCoordinate
+                val endCoordinate = last?.let { PlaceCoordinate(it.latitudeDegrees, it.longitudeDegrees) }
+                    ?: startCoordinate
+                val cachedStartPlace = if (capturedStartSessionId == finishedId &&
+                    capturedStartCoordinate != null &&
+                    capturedStartCoordinate == startCoordinate
+                ) {
+                    capturedStartJob?.await()
+                } else {
+                    capturedStartJob?.cancel()
+                    null
+                }
+                val (startPlace, endPlace) = resolveJourneyEndpointPlaces(
+                    startCoordinate = startCoordinate,
+                    endCoordinate = endCoordinate,
+                    cachedStartPlace = cachedStartPlace,
+                    resolver = placeResolver,
+                )
+                if (id in manuallyEditedJourneys) return@launch
+                if (startPlace != null || endPlace != null) {
+                    val updated = try {
+                        changeHistory("save journey places") { dao ->
+                            if (id in manuallyEditedJourneys) 0
+                            else dao.fillMissingLivePlaces(id, startPlace, endPlace)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (updated != null && updated > 0 && id !in manuallyEditedJourneys) {
+                        mutableState.update { current ->
+                            if (current.finishedJourneyId == finishedId && !current.occupied) {
+                                current.copy(
+                                    finishedStartPlace = current.finishedStartPlace ?: startPlace,
+                                    finishedEndPlace = current.finishedEndPlace ?: endPlace,
+                                )
+                            } else {
+                                current
+                            }
+                        }
+                    }
+                }
+            } finally {
+                val current = currentCoroutineContext()[Job]
+                if (current != null) finishPlaceJobs.remove(id, current)
+            }
+        }
+        finishPlaceJobs.put(id, job)?.cancel()
+        job.start()
     }
 
     suspend fun recentJourneys(mode: TransportMode?, sinceUtcMillis: Long, untilUtcMillis: Long, limit: Int): JourneyPage =
@@ -225,15 +355,65 @@ internal class LiveRecording(private val context: MotionAtlasApplication) {
     suspend fun journeyTotals(sinceUtcMillis: Long, untilUtcMillis: Long): List<JourneyModeTotals> =
         accessHistory("statistics") { it.modeTotals(sinceUtcMillis, untilUtcMillis, FIX_GAP_NANOS) }
 
-    suspend fun saveJourneyDetails(id: String, name: String, notes: String): Boolean =
-        changeHistory("edit journey") { dao ->
-            dao.updateLiveDetails(id, name.trim().ifEmpty { null }, notes.trim().ifEmpty { null })
+    suspend fun saveJourneyDetails(
+        id: String,
+        name: String,
+        notes: String,
+        startPlace: String = "",
+        endPlace: String = "",
+    ): Boolean {
+        manuallyEditedJourneys.add(id)
+        finishPlaceJobs.remove(id)?.cancel()
+        val cleanName = name.trim().ifEmpty { null }
+        val cleanNotes = notes.trim().ifEmpty { null }
+        val cleanStart = normalizeEditablePlace(startPlace)
+        val cleanEnd = normalizeEditablePlace(endPlace)
+        val saved = changeHistory("edit journey") { dao ->
+            dao.updateLiveDetails(id, cleanName, cleanNotes, cleanStart, cleanEnd)
         } == 1
+        if (saved) {
+            mutableState.update { current ->
+                if (current.finishedJourneyId?.toString() == id && !current.occupied) {
+                    current.copy(finishedStartPlace = cleanStart, finishedEndPlace = cleanEnd)
+                } else {
+                    current
+                }
+            }
+        }
+        return saved
+    }
 
-    suspend fun deleteJourney(id: String): Boolean =
-        changeHistory("delete journey") { it.deleteClosed(id, JourneySource.LIVE) } == 1
+    suspend fun detectJourneyPlaces(id: String): Pair<String?, String?> {
+        val endpoints = accessHistory("detect journey endpoints") { dao ->
+            val journey = dao.find(id)?.takeIf { it.source == JourneySource.LIVE && it.status != JourneyStatus.OPEN }
+                ?: return@accessHistory null
+            if (journey.acceptedPoints <= 0L) return@accessHistory null
+            dao.firstCoordinate(id) to dao.lastCoordinate(id)
+        } ?: return null to null
+        val startCoordinate = endpoints.first?.let { PlaceCoordinate(it.latitudeDegrees, it.longitudeDegrees) }
+        val endCoordinate = endpoints.second?.let { PlaceCoordinate(it.latitudeDegrees, it.longitudeDegrees) }
+            ?: startCoordinate
+        return resolveJourneyEndpointPlaces(
+            startCoordinate = startCoordinate,
+            endCoordinate = endCoordinate,
+            resolver = placeResolver,
+        )
+    }
 
-    suspend fun clearJourneys(): Boolean = changeHistory("clear history", JourneyDao::clearLiveHistory) != null
+    suspend fun deleteJourney(id: String): Boolean {
+        finishPlaceJobs.remove(id)?.cancel()
+        manuallyEditedJourneys.remove(id)
+        return changeHistory("delete journey") { it.deleteClosed(id, JourneySource.LIVE) } == 1
+    }
+
+    suspend fun clearJourneys(): Boolean {
+        val cleared = changeHistory("clear history", JourneyDao::clearLiveHistory) != null
+        if (cleared) {
+            finishPlaceJobs.keys.toList().forEach { key -> finishPlaceJobs.remove(key)?.cancel() }
+            manuallyEditedJourneys.clear()
+        }
+        return cleared
+    }
 
     suspend fun exportJourney(id: String, format: ExportFormat, target: Uri): Boolean = accessHistory("export journey") { dao ->
         val journey = dao.find(id)?.takeIf { it.source == JourneySource.LIVE && it.status != JourneyStatus.OPEN }

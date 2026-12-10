@@ -53,6 +53,12 @@ internal object JourneyExporter {
         val description = buildString {
             append("WGS84 coordinates; GPS altitude above WGS84 ellipsoid when present; speeds in m/s; ")
             append("transport mode ").append(journey.modeId).append('/').append(journey.subtypeId).append('.')
+            journey.startPlace?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                append(" Start: ").append(it).append('.')
+            }
+            journey.endPlace?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                append(" End: ").append(it).append('.')
+            }
             journey.notes?.trim()?.takeIf { it.isNotEmpty() }?.let {
                 append(' ').append(it)
             }

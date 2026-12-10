@@ -243,6 +243,9 @@ private fun JourneyRow(journey: JourneyEntity, timeFormat: DateFormat, distanceU
                     if (journey.name != null) add(journeyTransport(journey))
                 }.joinToString(" · ")
                 Text(meta, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                journeyPlaceSummary(journey.startPlace, journey.endPlace)?.let { places ->
+                    PlaceSummaryRow(places)
+                }
                 if (journey.acceptedPoints == 0L) {
                     Text(
                         stringResource(R.string.recording_no_fixes),
@@ -364,8 +367,14 @@ private fun JourneyDetailPage(
         exportMessage = exportMessage,
     )
     if (editOpen) {
-        EditJourneyDialog(route.journey, saving, failed, onDismiss = { editOpen = false }) { name, notes ->
-            perform({ live.saveJourneyDetails(id, name, notes) })
+        EditJourneyDialog(
+            journey = route.journey,
+            busy = saving,
+            failed = failed,
+            onDismiss = { editOpen = false },
+            onDetectPlaces = { live.detectJourneyPlaces(id) },
+        ) { name, notes, startPlace, endPlace ->
+            perform({ live.saveJourneyDetails(id, name, notes, startPlace, endPlace) })
         }
     } else if (deleteOpen) {
         ConfirmJourneyDeletion(
@@ -412,6 +421,9 @@ internal fun JourneyDetail(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        journeyPlaceSummary(journey.startPlace, journey.endPlace)?.let { places ->
+            PlaceSummaryRow(places, modifier = Modifier.testTag("journey_detail_places"))
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val interrupted = journey.status == JourneyStatus.INTERRUPTED
             StatusBadge(
@@ -495,6 +507,12 @@ internal fun JourneyDetail(
             )
         }
         SectionHeader(stringResource(R.string.journey_details))
+        journey.startPlace?.takeIf { it.isNotBlank() }?.let {
+            Text(stringResource(R.string.journey_start_place, it), modifier = Modifier.testTag("journey_detail_start_place"))
+        }
+        journey.endPlace?.takeIf { it.isNotBlank() }?.let {
+            Text(stringResource(R.string.journey_end_place, it), modifier = Modifier.testTag("journey_detail_end_place"))
+        }
         Text(stringResource(R.string.journey_started, dateFormat.format(Date(journey.startedAtUtcMillis))))
         journey.endedAtUtcMillis?.let { Text(stringResource(R.string.journey_ended, dateFormat.format(Date(it)))) }
         if (hasFixes) Text(trackCounts(journey.acceptedPoints, journey.segmentCount))
@@ -556,4 +574,47 @@ internal fun journeyTransport(journey: JourneyEntity): String {
     val label = stringResource(mode.label)
     val subtype = transportOptions.getValue(mode).firstOrNull { it.id == journey.subtypeId } ?: return label
     return stringResource(R.string.journey_name, label, stringResource(subtype.label))
+}
+
+@Composable
+internal fun journeyPlaceSummary(startPlace: String?, endPlace: String?): String? {
+    val start = startPlace?.trim()?.ifEmpty { null }
+    val end = endPlace?.trim()?.ifEmpty { null }
+    return when {
+        start != null && end != null -> if (start.equals(end, ignoreCase = true)) {
+            start
+        } else {
+            stringResource(R.string.journey_route_places, start, end)
+        }
+        start != null -> stringResource(R.string.journey_place_from, start)
+        end != null -> stringResource(R.string.journey_place_to, end)
+        else -> null
+    }
+}
+
+@Composable
+internal fun PlaceSummaryRow(
+    summary: String,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 2,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            AppIcons.location,
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            summary,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }

@@ -701,6 +701,9 @@ private fun FinishedJourneySummary(
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
+            journeyPlaceSummary(state.finishedStartPlace, state.finishedEndPlace)?.let { places ->
+                PlaceSummaryRow(places, modifier = Modifier.testTag("finished_journey_places"))
+            }
             if (interrupted) {
                 Text(
                     stringResource(R.string.recording_interrupted_body),
