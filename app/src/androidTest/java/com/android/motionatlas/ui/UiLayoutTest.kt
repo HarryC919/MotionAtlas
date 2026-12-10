@@ -1,14 +1,17 @@
 package com.android.motionatlas.ui
 
+import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.core.view.WindowCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.motionatlas.MainActivity
@@ -26,7 +29,7 @@ class UiLayoutTest {
     val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun allLiveModeLabelsAreFullyVisibleWithoutHorizontalScrolling() {
+    fun allLiveModeLabelsAreFullyVisibleWithoutHorizontalScrolling() = withGaugeView {
         val road = compose.onNodeWithText("Road").getUnclippedBoundsInRoot()
         val waterNode = compose.onNodeWithText("Water").assertIsDisplayed()
         val water = waterNode.getUnclippedBoundsInRoot()
@@ -39,11 +42,25 @@ class UiLayoutTest {
     }
 
     @Test
-    fun allFourLiveModesShareOneRowOnAnOrdinaryPhone() {
+    fun allFourLiveModesShareOneRowOnAnOrdinaryPhone() = withGaugeView {
         val tops = listOf("road", "rail", "air", "water").map {
             compose.onNodeWithTag("live_mode_$it").assertIsDisplayed().getUnclippedBoundsInRoot().top
         }
         assertTrue("Mode tiles should share one row: $tops", tops.distinct().size == 1)
+    }
+
+    private fun withGaugeView(block: () -> Unit) {
+        val preferences = compose.activity.getSharedPreferences("live_selection", Context.MODE_PRIVATE)
+        val originalView = preferences.getString("view_mode", null)
+        try {
+            if (compose.onAllNodesWithText("Live · Gauge").fetchSemanticsNodes().isEmpty()) {
+                compose.onNodeWithTag("live_view_picker").performClick()
+                compose.onNodeWithTag("live_view_gauge").performClick()
+            }
+            block()
+        } finally {
+            preferences.edit { putString("view_mode", originalView) }
+        }
     }
 
     @Test

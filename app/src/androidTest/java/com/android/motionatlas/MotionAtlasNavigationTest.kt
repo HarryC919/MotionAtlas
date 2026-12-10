@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -93,7 +94,9 @@ class MotionAtlasNavigationTest {
         val preferences = compose.activity.getSharedPreferences("live_selection", Context.MODE_PRIVATE)
         val originalMode = preferences.getString("mode", null)
         val originalSubtype = preferences.getString("subtype", null)
+        val originalView = preferences.getString("view_mode", null)
         try {
+            selectLiveGauge()
             compose.onNodeWithTag("live_mode_road").performClick()
             compose.onNodeWithTag("live_mode_rail").performClick()
             compose.onNodeWithTag("live_subtype").performClick()
@@ -109,6 +112,7 @@ class MotionAtlasNavigationTest {
             preferences.edit {
                 putString("mode", originalMode)
                 putString("subtype", originalSubtype)
+                putString("view_mode", originalView)
             }
         }
     }
@@ -118,6 +122,7 @@ class MotionAtlasNavigationTest {
         val preferences = compose.activity.getSharedPreferences("live_selection", Context.MODE_PRIVATE)
         val originalView = preferences.getString("view_mode", null)
         try {
+            selectLiveGauge()
             compose.onNodeWithTag("live_view_picker").assertIsDisplayed()
             compose.onNodeWithText("Live · Gauge").assertIsDisplayed()
 
@@ -187,7 +192,7 @@ class MotionAtlasNavigationTest {
         compose.onNodeWithText("6 points, 2 segments").assertIsDisplayed()
         val workers = listOf("motionatlas-acquisition", "motionatlas-processing", "motionatlas-storage")
         val identities = workers.map { worker ->
-            compose.onNodeWithText(worker, substring = true).fetchSemanticsNode()
+            compose.onAllNodesWithText(worker, substring = true).onFirst().fetchSemanticsNode()
                 .config[SemanticsProperties.Text].single().text
         }
         Log.i("MotionAtlasReplayTest", identities.joinToString(", "))
@@ -203,5 +208,12 @@ class MotionAtlasNavigationTest {
         }
         compose.onAllNodesWithText("Rail (6 points, 2 segments)")[0].performScrollTo().assertIsDisplayed()
         pressBack()
+    }
+
+    private fun selectLiveGauge() {
+        if (compose.onAllNodesWithText("Live · Gauge").fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithTag("live_view_picker").performClick()
+            compose.onNodeWithTag("live_view_gauge").performClick()
+        }
     }
 }
