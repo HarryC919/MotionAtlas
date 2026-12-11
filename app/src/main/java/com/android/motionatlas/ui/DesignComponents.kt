@@ -60,7 +60,12 @@ internal fun MetricPanel(label: String, value: String, modifier: Modifier = Modi
 }
 
 @Composable
-internal fun StatusBadge(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
+internal fun StatusBadge(
+    text: String,
+    tone: StatusTone,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
     val dark = LocalDarkTheme.current
     val scheme = MaterialTheme.colorScheme
     val (container, content) = when (tone) {
@@ -72,12 +77,20 @@ internal fun StatusBadge(text: String, tone: StatusTone, modifier: Modifier = Mo
     }
     Surface(modifier = modifier, shape = CircleShape, color = container, contentColor = content) {
         Row(
-            Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            Modifier.padding(
+                horizontal = if (compact) 8.dp else 11.dp,
+                vertical = if (compact) 5.dp else 7.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(7.dp).background(content, CircleShape))
-            Text(text, style = MaterialTheme.typography.labelMedium)
+            Box(Modifier.size(if (compact) 6.dp else 7.dp).background(content, CircleShape))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = if (compact) 1 else Int.MAX_VALUE,
+                softWrap = !compact,
+            )
         }
     }
 }

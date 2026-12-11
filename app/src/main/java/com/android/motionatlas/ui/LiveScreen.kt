@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -265,16 +266,18 @@ internal fun LiveScreen(
                             onSubtype = onSubtypeChanged,
                         )
                     }
-                    FlowRow(
-                        Modifier.fillMaxWidth(),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (state.occupied) {
-                            ActiveModeBadge(activeMode, activeOption.label)
+                            ActiveModeBadge(activeMode, activeOption.id, activeOption.label)
                         }
-                        SessionStatusBadge(state, Modifier.testTag("live_session_status"))
-                        GpsStatusBadge(device, fix, readingAccepted, asOf, Modifier.testTag("live_gps_status"))
+                        SessionStatusBadge(state, Modifier.testTag("live_session_status"), compact = true)
+                        GpsStatusBadge(device, fix, readingAccepted, asOf, Modifier.testTag("live_gps_status"), compact = true)
                     }
                     if (!state.occupied && device.access != LocationAccess.PRECISE) {
                         ContextualActions(
@@ -473,22 +476,34 @@ private fun startBlockedReason(device: DeviceLocationSettings): Int = when {
 }
 
 @Composable
-private fun ActiveModeBadge(mode: TransportMode, subtypeLabel: Int) {
+internal fun ActiveModeBadge(
+    mode: TransportMode,
+    subtypeId: String,
+    subtypeLabel: Int,
+    modifier: Modifier = Modifier,
+) {
+    val label = if (subtypeId == "other") {
+        stringResource(R.string.journey_name, stringResource(mode.label), stringResource(subtypeLabel))
+    } else {
+        stringResource(subtypeLabel)
+    }
     Surface(
+        modifier = modifier.testTag("live_active_mode"),
         shape = RoundedCornerShape(50),
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(mode.icon(), contentDescription = null, modifier = Modifier.size(15.dp), tint = routeColor(mode.id, LocalDarkTheme.current))
+            Icon(mode.icon(), contentDescription = stringResource(mode.label), modifier = Modifier.size(14.dp), tint = routeColor(mode.id, LocalDarkTheme.current))
             Text(
-                stringResource(R.string.journey_name, stringResource(mode.label), stringResource(subtypeLabel)),
+                text = label,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -671,19 +686,27 @@ private val MODE_TILE_SPACING = 8.dp
 private val MODE_TILE_MIN_WIDTH = 56.dp
 
 @Composable
-private fun SessionStatusBadge(state: LiveRecordingState, modifier: Modifier = Modifier) {
+internal fun SessionStatusBadge(
+    state: LiveRecordingState,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
     val status = when (state.problem) {
-        StartProblem.LOCATION -> R.string.recording_location_unavailable
-        StartProblem.SERVICE -> R.string.recording_start_failed
-        StartProblem.STORAGE -> R.string.recording_storage_failed
+        StartProblem.LOCATION -> if (compact) R.string.recording_compact_failed else R.string.recording_location_unavailable
+        StartProblem.SERVICE -> if (compact) R.string.recording_compact_failed else R.string.recording_start_failed
+        StartProblem.STORAGE -> if (compact) R.string.recording_compact_failed else R.string.recording_storage_failed
         null -> when (state.snapshot.phase) {
             RecordingPhase.IDLE, RecordingPhase.CLOSED, RecordingPhase.SAVED, RecordingPhase.INTERRUPTED ->
-                if (state.occupied) R.string.recording_starting else R.string.recording_ready
-            RecordingPhase.STARTING -> R.string.recording_starting
-            RecordingPhase.RECORDING -> R.string.recording_active
-            RecordingPhase.PAUSED -> R.string.recording_paused
-            RecordingPhase.STOPPING -> R.string.recording_saving
-            RecordingPhase.ERROR -> R.string.recording_failed
+                if (state.occupied) {
+                    if (compact) R.string.recording_compact_starting else R.string.recording_starting
+                } else {
+                    if (compact) R.string.recording_compact_ready else R.string.recording_ready
+                }
+            RecordingPhase.STARTING -> if (compact) R.string.recording_compact_starting else R.string.recording_starting
+            RecordingPhase.RECORDING -> if (compact) R.string.recording_compact_active else R.string.recording_active
+            RecordingPhase.PAUSED -> if (compact) R.string.recording_compact_paused else R.string.recording_paused
+            RecordingPhase.STOPPING -> if (compact) R.string.recording_compact_saving else R.string.recording_saving
+            RecordingPhase.ERROR -> if (compact) R.string.recording_compact_failed else R.string.recording_failed
         }
     }
     val tone = when {
@@ -692,7 +715,7 @@ private fun SessionStatusBadge(state: LiveRecordingState, modifier: Modifier = M
         state.snapshot.phase == RecordingPhase.PAUSED -> StatusTone.WARNING
         else -> StatusTone.ACTIVE
     }
-    StatusBadge(stringResource(status), tone, modifier)
+    StatusBadge(stringResource(status), tone, modifier, compact = compact)
 }
 
 @Composable
@@ -843,6 +866,7 @@ internal fun GpsStatusBadge(
     accepted: Boolean,
     now: Long,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val fresh = gpsFixIsFresh(fix, now)
     val accuracy = fix?.horizontalAccuracyMeters
@@ -854,20 +878,20 @@ internal fun GpsStatusBadge(
     val networkFallback = device.access == LocationAccess.PRECISE && device.providerEnabled &&
         fix?.sourceKind == LocationSourceKind.NETWORK && good && accepted
     val message = when (device.access) {
-        LocationAccess.NONE -> stringResource(R.string.location_permission_missing)
+        LocationAccess.NONE -> stringResource(if (compact) R.string.location_compact_permission_missing else R.string.location_permission_missing)
         LocationAccess.APPROXIMATE -> when {
-            !device.providerEnabled -> stringResource(R.string.location_approximate_unavailable)
-            approximateFix == null -> stringResource(R.string.location_approximate_waiting)
-            else -> stringResource(R.string.location_approximate_available)
+            !device.providerEnabled -> stringResource(if (compact) R.string.location_compact_unavailable else R.string.location_approximate_unavailable)
+            approximateFix == null -> stringResource(if (compact) R.string.location_compact_waiting else R.string.location_approximate_waiting)
+            else -> stringResource(if (compact) R.string.location_compact_approximate else R.string.location_approximate_available)
         }
         LocationAccess.PRECISE -> when {
-            !device.providerEnabled -> stringResource(R.string.location_unavailable)
-            fix == null -> stringResource(R.string.location_waiting)
-            !fresh -> stringResource(R.string.location_stale)
-            !good -> stringResource(R.string.location_weak)
-            !accepted -> stringResource(R.string.location_rejected)
-            networkFallback -> stringResource(R.string.location_network_fallback, requireNotNull(accuracy))
-            else -> stringResource(R.string.location_accuracy, requireNotNull(accuracy))
+            !device.providerEnabled -> stringResource(if (compact) R.string.location_compact_unavailable else R.string.location_unavailable)
+            fix == null -> stringResource(if (compact) R.string.location_compact_waiting else R.string.location_waiting)
+            !fresh -> stringResource(if (compact) R.string.location_compact_stale else R.string.location_stale)
+            !good -> stringResource(if (compact) R.string.location_compact_weak else R.string.location_weak)
+            !accepted -> stringResource(if (compact) R.string.location_compact_rejected else R.string.location_rejected)
+            networkFallback -> stringResource(if (compact) R.string.location_compact_network else R.string.location_network_fallback, requireNotNull(accuracy))
+            else -> stringResource(if (compact) R.string.location_compact_accuracy else R.string.location_accuracy, requireNotNull(accuracy))
         }
     }
     val tone = when {
@@ -876,7 +900,7 @@ internal fun GpsStatusBadge(
         !accepted || networkFallback -> StatusTone.WARNING
         else -> StatusTone.SUCCESS
     }
-    StatusBadge(message, tone, modifier)
+    StatusBadge(message, tone, modifier, compact = compact)
 }
 
 @Composable

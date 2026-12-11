@@ -1,12 +1,16 @@
 package com.android.motionatlas.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -378,6 +382,50 @@ class AdaptiveLayoutTest {
         assertTrue("Altitude should stack below Speed: $speed / $altitude", altitude.top >= speed.bottom)
         val card = compose.onNodeWithTag("live_map_telemetry_card").getUnclippedBoundsInRoot()
         assertTrue("Top-left vertical telemetry card should stay narrow: $card", (card.right - card.left) <= 160.dp)
+    }
+
+    @Test
+    fun liveMapRecordingStatusBadgesFitOnOneRowAtPhoneWidth() {
+        val fix = LocationSample(
+            utcTimeMillis = 1_000,
+            elapsedRealtimeNanos = 0L,
+            latitudeDegrees = 31.23,
+            longitudeDegrees = 121.42,
+            horizontalAccuracyMeters = 10.0,
+            speedMetersPerSecond = 20.0,
+        )
+        val recording = LiveRecordingState(
+            occupied = true,
+            snapshot = RecordingSnapshot(phase = RecordingPhase.RECORDING),
+        )
+        val highSpeedRail = transportOptions.getValue(TransportMode.RAIL).first { it.id == "high_speed_rail" }
+        compose.setContent {
+            MotionAtlasTheme {
+                Row(
+                    modifier = Modifier.width(336.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ActiveModeBadge(TransportMode.RAIL, highSpeedRail.id, highSpeedRail.label)
+                    SessionStatusBadge(recording, Modifier.testTag("live_session_status"), compact = true)
+                    GpsStatusBadge(
+                        DeviceLocationSettings(LocationAccess.PRECISE, providerEnabled = true, notificationsEnabled = true),
+                        fix = fix,
+                        accepted = true,
+                        now = 0L,
+                        modifier = Modifier.testTag("live_gps_status"),
+                        compact = true,
+                    )
+                }
+            }
+        }
+
+        val mode = compose.onNodeWithTag("live_active_mode").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val session = compose.onNodeWithTag("live_session_status").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val gps = compose.onNodeWithTag("live_gps_status").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("Session badge should sit to the right of mode badge: $mode / $session", session.left >= mode.right)
+        assertTrue("GPS badge should sit to the right of session badge: $session / $gps", gps.left >= session.right)
+        assertTrue("All three badges should fit within 336 dp: $gps", gps.right <= 336.dp)
     }
 
     private data class ReadingScenario(
