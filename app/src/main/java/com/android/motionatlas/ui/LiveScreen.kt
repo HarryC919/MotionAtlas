@@ -94,6 +94,7 @@ import com.android.motionatlas.ui.theme.LocalDarkTheme
 import com.android.motionatlas.tracking.providerEnabled
 import com.android.motionatlas.tracking.requestSingleMapCenterFix
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -124,6 +125,7 @@ internal fun LiveScreen(
     var previewAcceleration by remember(live) { mutableStateOf<Double?>(null) }
     var mapCenterFallback by remember(activity) { mutableStateOf<LocationSample?>(null) }
     var lastLiveMapPosition by remember(activity) { mutableStateOf<LiveMapPosition?>(null) }
+    var coldCenterCompleted by remember(activity) { mutableStateOf(false) }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         onDeviceChanged()
     }
@@ -131,21 +133,33 @@ internal fun LiveScreen(
         onDeviceChanged()
     }
 
-    LaunchedEffect(activity, viewMode, device.access, device.providerEnabled) {
-        if (viewMode != LiveViewMode.MAP || device.access == LocationAccess.NONE || !device.providerEnabled) {
-            if (device.access == LocationAccess.NONE || !device.providerEnabled) mapCenterFallback = null
+    val hasLiveCenter = lastLiveMapPosition != null ||
+        (state.occupied && (state.snapshot.latestPoint != null || state.snapshot.liveTrail.isNotEmpty()))
+    LaunchedEffect(activity, viewMode, device.access, device.providerEnabled, state.occupied, hasLiveCenter) {
+        if (device.access == LocationAccess.NONE || !device.providerEnabled) {
+            mapCenterFallback = null
+            lastLiveMapPosition = null
+            coldCenterCompleted = false
             return@LaunchedEffect
         }
-        mapCenterFallback = activity.lastKnownMapLocation()
-        activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val request = activity.requestSingleMapCenterFix { sample ->
-                activity.runOnUiThread { mapCenterFallback = sample }
+        if (viewMode != LiveViewMode.MAP || state.occupied || hasLiveCenter || coldCenterCompleted) {
+            return@LaunchedEffect
+        }
+        if (mapCenterFallback == null) {
+            mapCenterFallback = activity.lastKnownMapLocation()
+        }
+        val done = CompletableDeferred<Unit>()
+        val request = activity.requestSingleMapCenterFix { sample ->
+            activity.runOnUiThread {
+                mapCenterFallback = sample
+                coldCenterCompleted = true
+                done.complete(Unit)
             }
-            try {
-                awaitCancellation()
-            } finally {
-                request.close()
-            }
+        }
+        try {
+            done.await()
+        } finally {
+            request.close()
         }
     }
 
