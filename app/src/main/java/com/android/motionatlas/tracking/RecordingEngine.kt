@@ -433,42 +433,46 @@ internal class RecordingEngine(
         mutableState.value = snapshot
     }
 
-    private fun snapshot(active: Session) = RecordingSnapshot(
-        phase = active.phase,
-        journey = active.header,
-        generation = active.generation,
-        acquisitionReady = active.generation != null && sourceState?.attachedGeneration == active.generation,
-        sourceAvailable = sourceState?.cleanupBlocked != true,
-        metrics = active.finalMetrics ?: active.accumulator?.snapshot(),
-        latestFix = active.latestFix,
-        firstPoint = active.firstPoint,
-        latestPoint = active.latestPoint,
-        latestAccelerationMetersPerSecondSquared = active.accumulator?.latestAccelerationMetersPerSecondSquared,
-        liveTrail = active.liveTrailSnapshot,
-        failure = active.failure,
-        diagnostics = RecordingDiagnostics(
-            acquisitionThread = sourceState?.thread,
-            processingThread = processingIdentity,
-            storageThread = active.storageThread,
-            callbacks = active.sourceCounts.callbacks.get(),
-            admittedFixes = active.sourceCounts.admitted.get(),
-            dequeuedFixes = active.dequeued,
-            staleFixes = active.stale + active.sourceCounts.retired.get(),
-            invalidFixes = active.invalid,
-            rejectionCounts = if (active.rejectionCounts.isEmpty()) emptyMap() else Collections.unmodifiableMap(EnumMap(active.rejectionCounts)),
-            acquisitionDrops = active.sourceCounts.dropped.get(),
-            storageBackpressureDrops = active.storageDrops,
-            committedPoints = active.committed,
-            writeFailures = active.writeFailures,
-            rejectedCommands = rejectedCommands,
-            sampleQueueHighWater = sampleHighWater.get(),
-            inboxHighWater = inboxHighWater.get(),
-            storageOutstandingHighWater = active.outstandingHighWater,
-            heldBatchHighWater = active.heldBatchHighWater,
-            maxHandoffNanos = active.maxHandoffNanos,
-            maxBatchCommitNanos = active.maxBatchCommitNanos,
-        ),
-    )
+    private fun snapshot(active: Session): RecordingSnapshot {
+        val capturedAt = if (active.finalMetrics == null && active.accumulator != null) elapsedRealtimeNanos() else null
+        return RecordingSnapshot(
+            phase = active.phase,
+            journey = active.header,
+            generation = active.generation,
+            acquisitionReady = active.generation != null && sourceState?.attachedGeneration == active.generation,
+            sourceAvailable = sourceState?.cleanupBlocked != true,
+            metrics = active.finalMetrics ?: active.accumulator?.snapshot(requireNotNull(capturedAt)),
+            capturedAtElapsedRealtimeNanos = capturedAt,
+            latestFix = active.latestFix,
+            firstPoint = active.firstPoint,
+            latestPoint = active.latestPoint,
+            latestAccelerationMetersPerSecondSquared = active.accumulator?.latestAccelerationMetersPerSecondSquared,
+            liveTrail = active.liveTrailSnapshot,
+            failure = active.failure,
+            diagnostics = RecordingDiagnostics(
+                acquisitionThread = sourceState?.thread,
+                processingThread = processingIdentity,
+                storageThread = active.storageThread,
+                callbacks = active.sourceCounts.callbacks.get(),
+                admittedFixes = active.sourceCounts.admitted.get(),
+                dequeuedFixes = active.dequeued,
+                staleFixes = active.stale + active.sourceCounts.retired.get(),
+                invalidFixes = active.invalid,
+                rejectionCounts = if (active.rejectionCounts.isEmpty()) emptyMap() else Collections.unmodifiableMap(EnumMap(active.rejectionCounts)),
+                acquisitionDrops = active.sourceCounts.dropped.get(),
+                storageBackpressureDrops = active.storageDrops,
+                committedPoints = active.committed,
+                writeFailures = active.writeFailures,
+                rejectedCommands = rejectedCommands,
+                sampleQueueHighWater = sampleHighWater.get(),
+                inboxHighWater = inboxHighWater.get(),
+                storageOutstandingHighWater = active.outstandingHighWater,
+                heldBatchHighWater = active.heldBatchHighWater,
+                maxHandoffNanos = active.maxHandoffNanos,
+                maxBatchCommitNanos = active.maxBatchCommitNanos,
+            ),
+        )
+    }
 
     private class Session(val header: RecordingHeader) {
         val sourceCounts = SourceCounts()

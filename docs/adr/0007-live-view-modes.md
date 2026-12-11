@@ -33,3 +33,11 @@ After testing the initial Live view modes on the OnePlus PLC110 on 2026-12-08, t
 ## Consequences
 
 All three Live modes share the same five-slot center-dock recording controls, session/GPS status badges, transport mode selection and single-owner multithreaded pipeline. Switching Live views or tabs never interrupts acquisition, processing or storage. Because `Live · Data` shows WGS84 coordinates and `Live · Map` shows geographic context, screenshots and demo recordings should still avoid filming private residences.
+
+## Field-trial follow-up: Resident maps, monotonic timer anchor and tunnel position holding (2026-12-12)
+
+Physical field testing on the OnePlus PLC110 uncovered three UI/lifecycle defects during active recording:
+
+- **Resident AMap sessions (`ResidentMapPool`).** Switching from `Live · Map` to `Live · Gauge`, `Live · Data`, `Atlas`, `Journeys`, `Statistics` or `Settings` previously destroyed and recreated `TextureMapView`. `MotionAtlasApp` now owns an Activity-scoped `ResidentMapPool` (with a no-op stub in `routeOnly`). Once AMap consent is granted and the map finishes loading, both `Live · Map` and `Atlas` retain their `TextureMapView` sessions across all view and tab switches—calling `view.onPause()` when off-screen and `view.onResume()` on return—and pre-warm `Live · Map` once at app startup if another Live view is open first. Revoking AMap consent or destroying the Activity closes and destroys every resident session immediately.
+- **Monotonic snapshot anchor for live duration.** `RecordingEngine` now attaches `capturedAtElapsedRealtimeNanos` (from the same monotonic clock read as `JourneyAccumulator.snapshot()`) to `RecordingSnapshot`. `LiveMapTelemetryCard` and `RecordingMetrics` compute running duration from that authoritative anchor instead of a composition-local `remember(snapshot)` timestamp, eliminating timer resets when switching tabs during recording or signal outages.
+- **No snap-back on GPS loss.** When GNSS goes stale in tunnels or trains, `Live · Map` holds the puck and camera at the latest recorded point, active trail endpoint or last live fix rather than falling back to the trip-start `mapCenterFallback`. Cold-start coarse centering is used only before any live fix or trail point exists.

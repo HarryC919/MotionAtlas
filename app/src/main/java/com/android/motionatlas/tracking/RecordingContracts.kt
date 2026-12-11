@@ -114,6 +114,8 @@ internal data class RecordingSnapshot(
     val acquisitionReady: Boolean = false,
     val sourceAvailable: Boolean = true,
     val metrics: JourneyMetrics? = null,
+    /** Monotonic elapsedRealtimeNanos when [metrics] was captured, used by UI to tick without resetting on recomposition. */
+    val capturedAtElapsedRealtimeNanos: Long? = null,
     val latestFix: LocationSample? = null,
     val firstPoint: TrackPoint? = null,
     val latestPoint: TrackPoint? = null,

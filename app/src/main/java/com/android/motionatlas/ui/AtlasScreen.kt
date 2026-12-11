@@ -175,6 +175,7 @@ private fun AtlasMap(
         modifier = modifier.fillMaxWidth().testTag("atlas_map"),
         onRouteClick = onOpenJourney,
         fullscreen = fullscreen,
+        resident = true,
         topEndAction = {
             MapCornerButton(
                 icon = if (fullscreen) AppIcons.fullscreenExit else AppIcons.fullscreenEnter,

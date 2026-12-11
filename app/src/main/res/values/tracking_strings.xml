@@ -34,6 +34,7 @@
     <string name="location_weak">Weak GPS signal</string>
     <string name="location_rejected">GPS reading off track</string>
     <string name="location_accuracy">GPS good · ±%1$.0f m</string>
+    <string name="location_network_fallback">Network · ±%1$.0f m</string>
     <string name="location_speed_unavailable">Speed unavailable</string>
     <string name="location_speed_value">%1$s %2$s</string>
     <string name="location_ground_speed">Ground speed</string>

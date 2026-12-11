@@ -1,5 +1,7 @@
 package com.android.motionatlas.domain
 
+internal enum class LocationSourceKind { GNSS, NETWORK }
+
 /** An immutable WGS84 fix. Optional fields are unavailable when null. */
 internal data class LocationSample(
     val utcTimeMillis: Long,
@@ -12,6 +14,7 @@ internal data class LocationSample(
     val courseDegrees: Double? = null,
     val altitude: Altitude? = null,
     val followsProviderLoss: Boolean = false,
+    val sourceKind: LocationSourceKind = LocationSourceKind.GNSS,
 )
 
 internal data class Altitude(val meters: Double, val datum: AltitudeDatum)

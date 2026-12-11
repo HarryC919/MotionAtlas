@@ -142,6 +142,43 @@ class JourneyAccumulatorTest {
         assertEquals(MILLISECONDS.toNanos(1_000), journey.snapshot().observedDurationNanos)
     }
 
+    @Test
+    fun networkFallbackSupportsCoarseFixesSuppressesJitterAndKeepsMovingRailContinuous() {
+        val rail = JourneyAccumulator(TransportMode.RAIL) { MILLISECONDS.toNanos(elapsedMillis) }
+        elapsedMillis = 1_000
+        assertEquals(
+            FixResult.Rejected(FixRejection.WEAK_ACCURACY),
+            rail.record(networkFix(1_000, longitude = 0.0, accuracy = 200.1)),
+        )
+
+        val p1 = (rail.record(networkFix(1_000, longitude = 0.0, accuracy = 80.0)) as FixResult.Accepted).point
+        assertEquals(1, p1.segmentOrdinal)
+
+        // Indoor/station jitter within the 80 m uncertainty radius adds no fake distance.
+        elapsedMillis = 5_000
+        val p2 = (rail.record(networkFix(5_000, longitude = 0.0002, accuracy = 80.0)) as FixResult.Accepted).point
+        assertEquals(1, p2.segmentOrdinal)
+        assertEquals(0.0, requireNotNull(rail.snapshot().measuredDistanceMeters), 0.0)
+        assertNull(p2.speed)
+
+        // 8 seconds later (> 5 s GNSS gap, < 15 s network gap), genuine high-speed rail motion (~667 m)
+        // stays continuous, counts distance and derives speed.
+        elapsedMillis = 13_000
+        val p3 = (rail.record(networkFix(13_000, longitude = 0.0062, accuracy = 80.0)) as FixResult.Accepted).point
+        assertEquals(1, p3.segmentOrdinal)
+        assertNull(p3.boundary)
+        val measured = requireNotNull(rail.snapshot().measuredDistanceMeters)
+        assertEquals(667.2, measured, 2.0)
+        assertEquals(SpeedSource.DERIVED, p3.speed?.source)
+        assertEquals(83.4, requireNotNull(p3.speed?.metersPerSecond), 1.0)
+
+        // A 15-second gap between network fixes opens a new segment.
+        elapsedMillis = 28_000
+        val p4 = (rail.record(networkFix(28_000, longitude = 0.0162, accuracy = 80.0)) as FixResult.Accepted).point
+        assertEquals(2, p4.segmentOrdinal)
+        assertEquals(SegmentBoundary.FIX_GAP, p4.boundary)
+    }
+
     private fun accepted(sample: LocationSample): TrackPoint {
         val result = journey.record(sample)
         check(result is FixResult.Accepted) { "Expected an accepted fix, got $result" }
@@ -155,5 +192,14 @@ class JourneyAccumulatorTest {
         longitudeDegrees = longitude,
         horizontalAccuracyMeters = 5.0,
         speedMetersPerSecond = speed,
+    )
+
+    private fun networkFix(elapsedMillis: Long, longitude: Double, accuracy: Double) = LocationSample(
+        utcTimeMillis = elapsedMillis,
+        elapsedRealtimeNanos = MILLISECONDS.toNanos(elapsedMillis),
+        latitudeDegrees = 0.0,
+        longitudeDegrees = longitude,
+        horizontalAccuracyMeters = accuracy,
+        sourceKind = LocationSourceKind.NETWORK,
     )
 }

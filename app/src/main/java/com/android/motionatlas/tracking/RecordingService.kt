@@ -10,6 +10,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.ServiceInfo
 import android.location.LocationManager
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
@@ -105,7 +106,14 @@ class RecordingService : Service() {
                 if (!finished && phase != RecordingPhase.IDLE && lastStatus != status && notifications.areNotificationsEnabled()) {
                     if (phase != lastStatus?.phase) {
                         val recorded = snapshot.metrics?.recordedDurationNanos ?: 0L
-                        chronometerBase = System.currentTimeMillis() - recorded / 1_000_000L
+                        val elapsedSinceSnapshot = if (phase == RecordingPhase.RECORDING) {
+                            snapshot.capturedAtElapsedRealtimeNanos?.let {
+                                (SystemClock.elapsedRealtimeNanos() - it).coerceAtLeast(0L)
+                            } ?: 0L
+                        } else {
+                            0L
+                        }
+                        chronometerBase = System.currentTimeMillis() - (recorded + elapsedSinceSnapshot) / 1_000_000L
                     }
                     lastStatus = status
                     notifications.notify(NOTIFICATION_ID, recordingNotification(phase, id, snapshot, status.distance, chronometerBase))

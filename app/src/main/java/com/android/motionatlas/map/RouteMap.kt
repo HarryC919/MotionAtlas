@@ -38,8 +38,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -53,6 +55,7 @@ import com.android.motionatlas.ui.AppIcons
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -74,6 +77,46 @@ internal data class MapRoute(val id: String, val color: Color, val points: List<
 internal data class LiveMapPosition(val latitude: Double, val longitude: Double, val accuracyMeters: Double? = null)
 internal data class MapConsent(val enabled: Boolean, val setEnabled: (Boolean) -> Unit)
 internal enum class BasemapStatus { LOADING, READY, UNAVAILABLE }
+internal val LocalResidentMapPool = staticCompositionLocalOf<ResidentMapPool?> { null }
+
+/**
+ * Pre-warms the resident Live AMap view once on app startup when AMap consent is enabled and
+ * another view (such as Live Gauge/Data) is initially shown, then pauses it as soon as it is ready.
+ */
+@Composable
+internal fun ResidentLiveMapPrewarmer(
+    consent: MapConsent,
+    defaultZoom: Float,
+    initialPosition: LiveMapPosition?,
+    activeLiveMapVisible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val mapPool = LocalResidentMapPool.current ?: return
+    val configured = BuildConfig.AMAP_CONFIGURED
+    if (!configured || !consent.enabled || activeLiveMapVisible || mapPool.isLiveReady) return
+    val context = LocalContext.current
+    val online = networkAvailable(context)
+    if (!online) return
+    val darkTheme = LocalDarkTheme.current
+    var failed by remember { mutableStateOf(false) }
+    if (failed) return
+
+    AmapLiveBasemap(
+        trail = emptyList(),
+        trailColor = MaterialTheme.colorScheme.primary,
+        currentPosition = initialPosition,
+        defaultZoom = defaultZoom,
+        followUser = true,
+        recenterRequest = 0,
+        resetNorthRequest = 0,
+        darkTheme = darkTheme,
+        onUserPan = {},
+        onBearingChanged = {},
+        onStatus = { status -> if (status == BasemapStatus.UNAVAILABLE) failed = true },
+        modifier = modifier.alpha(0f).clearAndSetSemantics {},
+        residentPool = mapPool,
+    )
+}
 
 internal fun mapTrace(event: String) {
     if (BuildConfig.DEBUG) Log.d("MotionAtlasMap", event)
@@ -162,17 +205,23 @@ internal fun RouteMap(
     modifier: Modifier = Modifier,
     onRouteClick: ((String) -> Unit)? = null,
     fullscreen: Boolean = false,
+    resident: Boolean = false,
     topEndAction: (@Composable () -> Unit)? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val darkTheme = LocalDarkTheme.current
+    val mapPool = if (resident) LocalResidentMapPool.current else null
     val configured = BuildConfig.AMAP_CONFIGURED
     val online = if (configured && consent.enabled) networkAvailable(context) else false
     var showConsent by rememberSaveable { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    var status by remember(online, attempt) { mutableStateOf(BasemapStatus.LOADING) }
+    var status by remember(online, attempt) {
+        mutableStateOf(
+            if (online && attempt == 0 && mapPool?.isAtlasReady == true) BasemapStatus.READY else BasemapStatus.LOADING,
+        )
+    }
     var bearing by remember { mutableFloatStateOf(0f) }
     var resetNorthRequest by remember { mutableIntStateOf(0) }
 
@@ -199,6 +248,8 @@ internal fun RouteMap(
                         onBearingChanged = { bearing = it },
                         onStatus = { if (status != BasemapStatus.UNAVAILABLE) status = it },
                         modifier = Modifier.fillMaxSize(),
+                        residentPool = mapPool,
+                        forceRecreate = attempt > 0,
                     )
                 }
             }
@@ -372,11 +423,16 @@ internal fun LiveRouteMap(
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val darkTheme = LocalDarkTheme.current
+    val mapPool = LocalResidentMapPool.current
     val configured = BuildConfig.AMAP_CONFIGURED
     val online = if (configured && consent.enabled) networkAvailable(context) else false
     var showConsent by rememberSaveable { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    var status by remember(online, attempt) { mutableStateOf(BasemapStatus.LOADING) }
+    var status by remember(online, attempt) {
+        mutableStateOf(
+            if (online && attempt == 0 && mapPool?.isLiveReady == true) BasemapStatus.READY else BasemapStatus.LOADING,
+        )
+    }
     var followUser by rememberSaveable { mutableStateOf(true) }
     var recenterRequest by remember { mutableIntStateOf(0) }
     var bearing by remember { mutableFloatStateOf(0f) }
@@ -410,6 +466,8 @@ internal fun LiveRouteMap(
                         onBearingChanged = { bearing = it },
                         onStatus = { if (status != BasemapStatus.UNAVAILABLE) status = it },
                         modifier = Modifier.fillMaxSize(),
+                        residentPool = mapPool,
+                        forceRecreate = attempt > 0,
                     )
                 }
             }

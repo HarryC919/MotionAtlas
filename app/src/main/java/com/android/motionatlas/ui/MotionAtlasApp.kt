@@ -35,6 +35,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,7 +62,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.android.motionatlas.MotionAtlasApplication
 import com.android.motionatlas.R
+import com.android.motionatlas.map.LiveMapPosition
+import com.android.motionatlas.map.LocalResidentMapPool
 import com.android.motionatlas.map.MapConsent
+import com.android.motionatlas.map.ResidentLiveMapPrewarmer
+import com.android.motionatlas.map.ResidentMapPool
+import com.android.motionatlas.map.defaultLiveMapZoom
 import com.android.motionatlas.map.revokeAmapConsent
 import com.android.motionatlas.tracking.JourneySource
 import com.android.motionatlas.tracking.LiveCommand
@@ -69,6 +76,7 @@ import com.android.motionatlas.tracking.LiveRecordingState
 import com.android.motionatlas.tracking.LocationAccess
 import com.android.motionatlas.tracking.RecordingPhase
 import com.android.motionatlas.tracking.RecordingSpec
+import com.android.motionatlas.tracking.lastKnownMapLocation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -94,10 +102,17 @@ internal fun MotionAtlasApp(
     var openJourneyId by rememberSaveable { mutableStateOf<String?>(null) }
     val mapPreferences = remember(activity) { activity.getSharedPreferences("map", Context.MODE_PRIVATE) }
     var mapEnabled by remember(mapPreferences) { mutableStateOf(mapPreferences.getBoolean("amap_consent", false)) }
+    val residentMapPool = remember(activity) { ResidentMapPool() }
     val mapConsent = MapConsent(mapEnabled) { enabled ->
         mapEnabled = enabled
         mapPreferences.edit { putBoolean("amap_consent", enabled) }
-        if (!enabled) revokeAmapConsent(activity)
+        if (!enabled) {
+            residentMapPool.close()
+            revokeAmapConsent(activity)
+        }
+    }
+    DisposableEffect(residentMapPool) {
+        onDispose { residentMapPool.close() }
     }
     val livePreferences = remember(activity) { activity.getSharedPreferences(LIVE_SELECTION_PREFERENCES, Context.MODE_PRIVATE) }
     var liveViewMode by rememberSaveable { mutableStateOf(livePreferences.savedLiveViewMode()) }
@@ -152,8 +167,18 @@ internal fun MotionAtlasApp(
 
     val canStart = device.access == LocationAccess.PRECISE && device.providerEnabled
     val subpageOpen = settingsOpen || openJourneyId != null
+    val liveMapVisible = !subpageOpen && selectedTab == HomeTab.LIVE && liveViewMode == LiveViewMode.MAP
     val fullscreenActive = mapFullscreen && !subpageOpen &&
         ((selectedTab == HomeTab.LIVE && liveViewMode == LiveViewMode.MAP) || selectedTab == HomeTab.ATLAS)
+    val prewarmPosition = remember(activity, device.access, device.providerEnabled) {
+        if (device.access == LocationAccess.NONE || !device.providerEnabled) {
+            null
+        } else {
+            activity.lastKnownMapLocation()?.let {
+                LiveMapPosition(it.latitudeDegrees, it.longitudeDegrees, it.horizontalAccuracyMeters)
+            }
+        }
+    }
     val startRecording: () -> Unit = {
         live.requestStart(activity, RecordingSpec(mode, subtypeId, JourneySource.LIVE))
     }
@@ -174,6 +199,7 @@ internal fun MotionAtlasApp(
         }
     }
 
+    CompositionLocalProvider(LocalResidentMapPool provides residentMapPool) {
     Scaffold(
         contentWindowInsets = if (fullscreenActive) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
@@ -242,6 +268,13 @@ internal fun MotionAtlasApp(
         },
     ) { innerPadding ->
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
+            ResidentLiveMapPrewarmer(
+                consent = mapConsent,
+                defaultZoom = defaultLiveMapZoom(mode),
+                initialPosition = prewarmPosition,
+                activeLiveMapVisible = liveMapVisible,
+                modifier = Modifier.fillMaxSize(),
+            )
             val journeyId = openJourneyId
             when {
                 speedUnitsOpen -> SpeedUnitsScreen(speedUnitPreferences)
@@ -320,6 +353,7 @@ internal fun MotionAtlasApp(
                 liveState.requestedJourneyId?.let { live.command(it, LiveCommand.STOP) }
             },
         )
+    }
     }
 }
 

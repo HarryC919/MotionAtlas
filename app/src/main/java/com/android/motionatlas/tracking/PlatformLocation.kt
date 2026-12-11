@@ -13,11 +13,15 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.os.Trace
 import java.util.concurrent.Executors
 import com.android.motionatlas.domain.Altitude
 import com.android.motionatlas.domain.AltitudeDatum
+import com.android.motionatlas.domain.FIX_GAP_NANOS
 import com.android.motionatlas.domain.LocationSample
+import com.android.motionatlas.domain.LocationSourceKind
+import com.android.motionatlas.domain.MAX_HORIZONTAL_ACCURACY_METERS
 
 internal enum class LocationAccess(val previewProvider: String?) {
     NONE(null),
@@ -122,10 +126,14 @@ internal class HandlerAcquisitionThread : AcquisitionThread {
     }
 }
 
+private const val GNSS_FALLBACK_DELAY_MILLIS = FIX_GAP_NANOS / 1_000_000L
+private const val NETWORK_FALLBACK_INTERVAL_MILLIS = 2_000L
+
 internal class PlatformLocationSource(
     private val context: Context,
     private val provider: String,
     private val looper: Looper,
+    private val allowNetworkFallback: Boolean = false,
 ) : LocationSource {
     @SuppressLint("MissingPermission")
     override fun subscribe(onFix: (LocationSample) -> Unit): AutoCloseable {
@@ -134,17 +142,114 @@ internal class PlatformLocationSource(
         check(access != LocationAccess.NONE &&
             (provider != LocationManager.GPS_PROVIDER || access == LocationAccess.PRECISE))
         val manager = context.getSystemService(LocationManager::class.java)
+        val useFallback = allowNetworkFallback && provider == LocationManager.GPS_PROVIDER && access == LocationAccess.PRECISE
+        val handler = Handler(looper)
+        var closed = false
+        var lastGoodGnssNanos = Long.MIN_VALUE
+        var fallbackListener: LocationListener? = null
+
+        fun detachFallback() {
+            val active = fallbackListener ?: return
+            fallbackListener = null
+            runCatching { manager.removeUpdates(active) }
+        }
+
+        lateinit var fallbackCheck: Runnable
+        fallbackCheck = Runnable {
+            if (closed || fallbackListener != null) return@Runnable
+            if (lastGoodGnssNanos != Long.MIN_VALUE) {
+                val sinceGood = SystemClock.elapsedRealtimeNanos() - lastGoodGnssNanos
+                if (sinceGood < FIX_GAP_NANOS) {
+                    val waitMillis = ((FIX_GAP_NANOS - sinceGood) / 1_000_000L).coerceAtLeast(250L)
+                    handler.postDelayed(fallbackCheck, waitMillis)
+                    return@Runnable
+                }
+            }
+            val fallbackProvider = when {
+                runCatching { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) ->
+                    LocationManager.NETWORK_PROVIDER
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    runCatching { manager.isProviderEnabled(LocationManager.FUSED_PROVIDER) }.getOrDefault(false) ->
+                    LocationManager.FUSED_PROVIDER
+                else -> {
+                    handler.postDelayed(fallbackCheck, GNSS_FALLBACK_DELAY_MILLIS)
+                    return@Runnable
+                }
+            }
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    if (closed) return
+                    if (lastGoodGnssNanos != Long.MIN_VALUE &&
+                        SystemClock.elapsedRealtimeNanos() - lastGoodGnssNanos < FIX_GAP_NANOS
+                    ) {
+                        detachFallback()
+                        return
+                    }
+                    val kind = if (location.provider == LocationManager.GPS_PROVIDER) {
+                        LocationSourceKind.GNSS
+                    } else {
+                        LocationSourceKind.NETWORK
+                    }
+                    onFix(location.toLocationSample(followsProviderLoss = false, sourceKind = kind))
+                }
+
+                override fun onProviderDisabled(provider: String) {
+                    detachFallback()
+                    if (!closed) handler.postDelayed(fallbackCheck, GNSS_FALLBACK_DELAY_MILLIS)
+                }
+
+                override fun onProviderEnabled(provider: String) = Unit
+
+                @Suppress("OVERRIDE_DEPRECATION")
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+            }
+            val registered = runCatching {
+                manager.requestLocationUpdates(fallbackProvider, NETWORK_FALLBACK_INTERVAL_MILLIS, 0f, listener, looper)
+            }.isSuccess
+            if (registered) {
+                fallbackListener = listener
+            } else if (!closed) {
+                handler.postDelayed(fallbackCheck, GNSS_FALLBACK_DELAY_MILLIS)
+            }
+        }
+
         val listener = object : LocationListener {
             private var providerLost = false
 
             override fun onLocationChanged(location: Location) {
-                val sample = location.toLocationSample(providerLost)
+                if (closed) return
+                val sample = location.toLocationSample(
+                    followsProviderLoss = providerLost,
+                    sourceKind = if (provider == LocationManager.GPS_PROVIDER) {
+                        LocationSourceKind.GNSS
+                    } else {
+                        LocationSourceKind.NETWORK
+                    },
+                )
                 providerLost = false
-                onFix(sample)
+                if (useFallback) {
+                    val isGoodGnss = sample.horizontalAccuracyMeters != null &&
+                        sample.horizontalAccuracyMeters in 0.0..MAX_HORIZONTAL_ACCURACY_METERS
+                    if (isGoodGnss) {
+                        lastGoodGnssNanos = SystemClock.elapsedRealtimeNanos()
+                        detachFallback()
+                        handler.removeCallbacks(fallbackCheck)
+                        handler.postDelayed(fallbackCheck, GNSS_FALLBACK_DELAY_MILLIS)
+                        onFix(sample)
+                    } else if (fallbackListener == null) {
+                        onFix(sample)
+                    }
+                } else {
+                    onFix(sample)
+                }
             }
 
             override fun onProviderDisabled(provider: String) {
                 providerLost = true
+                if (useFallback && !closed) {
+                    handler.removeCallbacks(fallbackCheck)
+                    handler.post(fallbackCheck)
+                }
             }
 
             override fun onProviderEnabled(provider: String) = Unit
@@ -153,11 +258,24 @@ internal class PlatformLocationSource(
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
         }
         manager.requestLocationUpdates(provider, 1_000L, 0f, listener, looper)
-        return AutoCloseable { manager.removeUpdates(listener) }
+        if (useFallback) handler.postDelayed(fallbackCheck, GNSS_FALLBACK_DELAY_MILLIS)
+        return AutoCloseable {
+            closed = true
+            handler.removeCallbacks(fallbackCheck)
+            detachFallback()
+            manager.removeUpdates(listener)
+        }
     }
 }
 
-internal fun Location.toLocationSample(followsProviderLoss: Boolean = false): LocationSample = LocationSample(
+internal fun Location.toLocationSample(
+    followsProviderLoss: Boolean = false,
+    sourceKind: LocationSourceKind = if (provider == LocationManager.GPS_PROVIDER) {
+        LocationSourceKind.GNSS
+    } else {
+        LocationSourceKind.NETWORK
+    },
+): LocationSample = LocationSample(
     utcTimeMillis = time,
     elapsedRealtimeNanos = elapsedRealtimeNanos,
     latitudeDegrees = latitude,
@@ -168,4 +286,5 @@ internal fun Location.toLocationSample(followsProviderLoss: Boolean = false): Lo
     courseDegrees = if (hasBearing()) bearing.toDouble() else null,
     altitude = if (hasAltitude()) Altitude(altitude, AltitudeDatum.WGS84_ELLIPSOID) else null,
     followsProviderLoss = followsProviderLoss,
+    sourceKind = sourceKind,
 )

@@ -8,6 +8,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.android.motionatlas.data.TrackCoordinate
 
+internal class ResidentMapPool : AutoCloseable {
+    val isLiveReady: Boolean = false
+    val isAtlasReady: Boolean = false
+    fun resetLive() = Unit
+    fun resetAtlas() = Unit
+    override fun close() = Unit
+}
+
 @Composable
 internal fun AmapBasemap(
     routes: List<MapRoute>,
@@ -17,6 +25,8 @@ internal fun AmapBasemap(
     onBearingChanged: (Float) -> Unit = {},
     onStatus: (BasemapStatus) -> Unit,
     modifier: Modifier,
+    residentPool: ResidentMapPool? = null,
+    forceRecreate: Boolean = false,
 ) = Unit
 
 @Composable
@@ -33,6 +43,8 @@ internal fun AmapLiveBasemap(
     onBearingChanged: (Float) -> Unit,
     onStatus: (BasemapStatus) -> Unit,
     modifier: Modifier,
+    residentPool: ResidentMapPool? = null,
+    forceRecreate: Boolean = false,
 ) = Unit
 
 internal fun revokeAmapConsent(context: Context) = Unit

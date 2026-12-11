@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +53,149 @@ import kotlin.math.log2
 import kotlin.math.sinh
 import kotlin.math.tan
 
+/**
+ * Holds Activity-scoped resident AMap [TextureMapView] sessions so switching Live views or tabs
+ * pauses rendering without destroying or reloading map tiles and camera state.
+ */
+internal class ResidentMapPool : AutoCloseable {
+    private var liveSession: AmapLiveSession? = null
+    private var atlasSession: AmapSession? = null
+    private var liveReadyState = mutableStateOf(false)
+    private var atlasReadyState = mutableStateOf(false)
+
+    val isLiveReady: Boolean get() = liveReadyState.value
+    val isAtlasReady: Boolean get() = atlasReadyState.value
+
+    internal fun acquireLive(
+        context: Context,
+        darkTheme: Boolean,
+        defaultZoom: Float,
+        forceRecreate: Boolean,
+        ready: () -> Unit,
+        unavailable: () -> Unit,
+        onUserPan: () -> Unit,
+        onBearingChanged: (Float) -> Unit,
+    ): AmapLiveSession? {
+        if (forceRecreate) resetLive()
+        val existing = liveSession?.takeIf { !it.isClosed }
+        if (existing != null) {
+            existing.updateCallbacks(
+                ready = {
+                    liveReadyState.value = true
+                    ready()
+                },
+                unavailable = {
+                    liveReadyState.value = false
+                    unavailable()
+                },
+                onUserPan = onUserPan,
+                onBearingChanged = onBearingChanged,
+            )
+            (existing.view.parent as? ViewGroup)?.removeView(existing.view)
+            if (existing.isReady) {
+                liveReadyState.value = true
+                ready()
+            }
+            return existing
+        }
+        val opened = mapCall({
+            liveReadyState.value = false
+            unavailable()
+        }) {
+            check(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "armeabi-v7a" })
+            AmapLiveSession.open(
+                context,
+                darkTheme = darkTheme,
+                defaultZoom = defaultZoom,
+                ready = {
+                    liveReadyState.value = true
+                    ready()
+                },
+                unavailable = {
+                    liveReadyState.value = false
+                    unavailable()
+                },
+                onUserPan = onUserPan,
+                onBearingChanged = onBearingChanged,
+            )
+        }
+        liveSession = opened
+        return opened
+    }
+
+    internal fun acquireAtlas(
+        context: Context,
+        darkTheme: Boolean,
+        forceRecreate: Boolean,
+        ready: () -> Unit,
+        unavailable: () -> Unit,
+        onRouteClick: (String) -> Unit,
+        onBearingChanged: (Float) -> Unit,
+    ): AmapSession? {
+        if (forceRecreate) resetAtlas()
+        val existing = atlasSession?.takeIf { !it.isClosed }
+        if (existing != null) {
+            existing.updateCallbacks(
+                ready = {
+                    atlasReadyState.value = true
+                    ready()
+                },
+                unavailable = {
+                    atlasReadyState.value = false
+                    unavailable()
+                },
+                onRouteClick = onRouteClick,
+                onBearingChanged = onBearingChanged,
+            )
+            (existing.view.parent as? ViewGroup)?.removeView(existing.view)
+            if (existing.isReady) {
+                atlasReadyState.value = true
+                ready()
+            }
+            return existing
+        }
+        val opened = mapCall({
+            atlasReadyState.value = false
+            unavailable()
+        }) {
+            check(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "armeabi-v7a" })
+            AmapSession.open(
+                context,
+                darkTheme = darkTheme,
+                ready = {
+                    atlasReadyState.value = true
+                    ready()
+                },
+                unavailable = {
+                    atlasReadyState.value = false
+                    unavailable()
+                },
+                onRouteClick = onRouteClick,
+                onBearingChanged = onBearingChanged,
+            )
+        }
+        atlasSession = opened
+        return opened
+    }
+
+    fun resetLive() {
+        liveReadyState.value = false
+        liveSession?.close()
+        liveSession = null
+    }
+
+    fun resetAtlas() {
+        atlasReadyState.value = false
+        atlasSession?.close()
+        atlasSession = null
+    }
+
+    override fun close() {
+        resetLive()
+        resetAtlas()
+    }
+}
+
 @Composable
 internal fun AmapBasemap(
     routes: List<MapRoute>,
@@ -61,6 +205,8 @@ internal fun AmapBasemap(
     onBearingChanged: (Float) -> Unit = {},
     onStatus: (BasemapStatus) -> Unit,
     modifier: Modifier,
+    residentPool: ResidentMapPool? = null,
+    forceRecreate: Boolean = false,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val report by rememberUpdatedState(onStatus)
@@ -70,22 +216,40 @@ internal fun AmapBasemap(
 
     AndroidView(
         factory = { context ->
-            val opened = mapCall({ report(BasemapStatus.UNAVAILABLE) }) {
-                check(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "armeabi-v7a" })
-                AmapSession.open(
-                    context,
+            val opened = if (residentPool != null) {
+                residentPool.acquireAtlas(
+                    context = context,
                     darkTheme = darkTheme,
+                    forceRecreate = forceRecreate,
                     ready = { report(BasemapStatus.READY) },
                     unavailable = { report(BasemapStatus.UNAVAILABLE) },
                     onRouteClick = { selectRoute?.invoke(it) },
                     onBearingChanged = { reportBearing(it) },
                 )
+            } else {
+                mapCall({ report(BasemapStatus.UNAVAILABLE) }) {
+                    check(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "armeabi-v7a" })
+                    AmapSession.open(
+                        context,
+                        darkTheme = darkTheme,
+                        ready = { report(BasemapStatus.READY) },
+                        unavailable = { report(BasemapStatus.UNAVAILABLE) },
+                        onRouteClick = { selectRoute?.invoke(it) },
+                        onBearingChanged = { reportBearing(it) },
+                    )
+                }
             }
             session = opened
             opened?.view ?: View(context)
         },
         modifier = modifier,
-        onRelease = { session?.close() },
+        onRelease = {
+            if (residentPool != null) {
+                session?.pause()
+            } else {
+                session?.close()
+            }
+        },
     )
 
     val open = session ?: return
@@ -135,6 +299,8 @@ internal fun AmapLiveBasemap(
     onBearingChanged: (Float) -> Unit,
     onStatus: (BasemapStatus) -> Unit,
     modifier: Modifier,
+    residentPool: ResidentMapPool? = null,
+    forceRecreate: Boolean = false,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val report by rememberUpdatedState(onStatus)
@@ -144,23 +310,42 @@ internal fun AmapLiveBasemap(
 
     AndroidView(
         factory = { context ->
-            val opened = mapCall({ report(BasemapStatus.UNAVAILABLE) }) {
-                check(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "armeabi-v7a" })
-                AmapLiveSession.open(
-                    context,
+            val opened = if (residentPool != null) {
+                residentPool.acquireLive(
+                    context = context,
                     darkTheme = darkTheme,
                     defaultZoom = defaultZoom,
+                    forceRecreate = forceRecreate,
                     ready = { report(BasemapStatus.READY) },
                     unavailable = { report(BasemapStatus.UNAVAILABLE) },
                     onUserPan = { userPan() },
                     onBearingChanged = { reportBearing(it) },
                 )
+            } else {
+                mapCall({ report(BasemapStatus.UNAVAILABLE) }) {
+                    check(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "armeabi-v7a" })
+                    AmapLiveSession.open(
+                        context,
+                        darkTheme = darkTheme,
+                        defaultZoom = defaultZoom,
+                        ready = { report(BasemapStatus.READY) },
+                        unavailable = { report(BasemapStatus.UNAVAILABLE) },
+                        onUserPan = { userPan() },
+                        onBearingChanged = { reportBearing(it) },
+                    )
+                }
             }
             session = opened
             opened?.view ?: View(context)
         },
         modifier = modifier,
-        onRelease = { session?.close() },
+        onRelease = {
+            if (residentPool != null) {
+                session?.pause()
+            } else {
+                session?.close()
+            }
+        },
     )
 
     val open = session ?: return
@@ -205,7 +390,7 @@ internal fun AmapLiveBasemap(
     }
 }
 
-private data class AmapLivePosition(val latLng: LatLng, val accuracyMeters: Double?)
+internal data class AmapLivePosition(val latLng: LatLng, val accuracyMeters: Double?)
 
 private fun toAmapLiveTrail(context: Context, points: List<TrackCoordinate>): List<List<LatLng>> {
     if (points.isEmpty()) return emptyList()
@@ -235,13 +420,19 @@ private const val LIVE_PUCK_COLOR = 0xFF1A73E8.toInt()
 private const val LIVE_PUCK_HALO_FILL = 0x261A73E8
 private const val LIVE_PUCK_HALO_STROKE = 0x661A73E8
 
-private class AmapLiveSession private constructor(
+internal class AmapLiveSession private constructor(
     val view: TextureMapView,
     private val map: AMap,
     private var defaultZoom: Float,
-    private val ready: () -> Unit,
-    private val unavailable: () -> Unit,
+    ready: () -> Unit,
+    unavailable: () -> Unit,
+    onUserPan: () -> Unit,
+    onBearingChanged: (Float) -> Unit,
 ) {
+    private var readyCallback: () -> Unit = ready
+    private var unavailableCallback: () -> Unit = unavailable
+    private var onUserPanCallback: () -> Unit = onUserPan
+    private var onBearingChangedCallback: (Float) -> Unit = onBearingChanged
     private val trailPolylines = mutableListOf<Polyline>()
     private val trailMarkers = mutableListOf<Marker>()
     private val fixIcons = mutableMapOf<Int, BitmapDescriptor>()
@@ -263,7 +454,26 @@ private class AmapLiveSession private constructor(
     private var lastRecenterRequest = 0
     private val checkRenderedMap = Runnable { confirmRenderedMap() }
 
-    private fun installListeners(onUserPan: () -> Unit, onBearingChanged: (Float) -> Unit) {
+    val isClosed: Boolean get() = closed
+    val isReady: Boolean get() = reportedReady
+
+    fun updateCallbacks(
+        ready: () -> Unit,
+        unavailable: () -> Unit,
+        onUserPan: () -> Unit,
+        onBearingChanged: (Float) -> Unit,
+    ) {
+        readyCallback = ready
+        unavailableCallback = unavailable
+        onUserPanCallback = onUserPan
+        onBearingChangedCallback = onBearingChanged
+    }
+
+    private fun reportUnavailable() {
+        unavailableCallback()
+    }
+
+    private fun installListeners() {
         val touchSlop = ViewConfiguration.get(view.context).scaledTouchSlop.toFloat()
         var downX = 0f
         var downY = 0f
@@ -273,7 +483,7 @@ private class AmapLiveSession private constructor(
             view.post {
                 if (!closed) {
                     mapTrace("Live map engine ready")
-                    engineReady = mapCall(unavailable) { map.showBuildings(true) } != null
+                    engineReady = mapCall(::reportUnavailable) { map.showBuildings(true) } != null
                     if (engineReady) {
                         paintTrail()
                         paintPosition(animateCamera = false)
@@ -287,11 +497,11 @@ private class AmapLiveSession private constructor(
         }
         map.setOnCameraChangeListener(object : AMap.OnCameraChangeListener {
             override fun onCameraChange(position: CameraPosition?) {
-                if (!closed && position != null) onBearingChanged(position.bearing)
+                if (!closed && position != null) onBearingChangedCallback(position.bearing)
             }
 
             override fun onCameraChangeFinish(position: CameraPosition?) {
-                if (!closed && position != null) onBearingChanged(position.bearing)
+                if (!closed && position != null) onBearingChangedCallback(position.bearing)
             }
         })
         map.setOnMapTouchListener { event ->
@@ -311,7 +521,7 @@ private class AmapLiveSession private constructor(
                         val dy = event.y - downY
                         if (dx * dx + dy * dy > touchSlop * touchSlop) {
                             panReported = true
-                            view.post { if (!closed) onUserPan() }
+                            view.post { if (!closed) onUserPanCallback() }
                         }
                     }
                 }
@@ -334,7 +544,7 @@ private class AmapLiveSession private constructor(
             val failureStartedAt = firstTileFailureAt ?: now.also { firstTileFailureAt = it }
             if (now - failureStartedAt >= 8_000) {
                 mapTrace("Live basemap tile requests are failing")
-                unavailable()
+                reportUnavailable()
             }
         }
     }
@@ -344,7 +554,7 @@ private class AmapLiveSession private constructor(
         reportedReady = true
         view.removeCallbacks(checkRenderedMap)
         mapTrace(reason)
-        ready()
+        readyCallback()
     }
 
     private fun scheduleRenderCheck() {
@@ -357,7 +567,7 @@ private class AmapLiveSession private constructor(
     private fun confirmRenderedMap() {
         if (closed || !running || reportedReady) return
         renderChecks++
-        mapCall(unavailable) {
+        mapCall(::reportUnavailable) {
             map.getMapScreenShot(object : AMap.OnMapScreenShotListener {
                 override fun onMapScreenShot(bitmap: Bitmap?) = Unit
 
@@ -376,7 +586,7 @@ private class AmapLiveSession private constructor(
     fun resume() {
         if (closed || running) return
         running = true
-        mapCall(unavailable) { view.onResume() }
+        mapCall(::reportUnavailable) { view.onResume() }
         scheduleRenderCheck()
     }
 
@@ -406,7 +616,7 @@ private class AmapLiveSession private constructor(
         defaultZoom = zoom
         val current = latestPosition
         if (engineReady && follow && hasCenteredOnUser && current != null) {
-            mapCall(unavailable) { map.animateCamera(CameraUpdateFactory.newLatLngZoom(current.latLng, zoom)) }
+            mapCall(::reportUnavailable) { map.animateCamera(CameraUpdateFactory.newLatLngZoom(current.latLng, zoom)) }
         }
     }
 
@@ -433,7 +643,7 @@ private class AmapLiveSession private constructor(
     }
 
     private fun paintTrail() {
-        mapCall(unavailable) {
+        mapCall(::reportUnavailable) {
             trailPolylines.forEach { it.remove() }
             trailPolylines.clear()
             trailMarkers.forEach { it.remove() }
@@ -458,7 +668,7 @@ private class AmapLiveSession private constructor(
     }
 
     private fun paintPosition(animateCamera: Boolean) {
-        mapCall(unavailable) {
+        mapCall(::reportUnavailable) {
             val current = latestPosition
             if (current == null) {
                 positionMarker?.remove()
@@ -554,8 +764,8 @@ private class AmapLiveSession private constructor(
                 view.onCreate(null)
                 val map = checkNotNull(view.map)
                 map.mapType = if (darkTheme) AMap.MAP_TYPE_NIGHT else AMap.MAP_TYPE_NORMAL
-                val session = AmapLiveSession(view, map, defaultZoom, ready, unavailable)
-                session.installListeners(onUserPan, onBearingChanged)
+                val session = AmapLiveSession(view, map, defaultZoom, ready, unavailable, onUserPan, onBearingChanged)
+                session.installListeners()
                 opened = true
                 return session
             } finally {
@@ -565,7 +775,7 @@ private class AmapLiveSession private constructor(
     }
 }
 
-private data class AmapRoute(val id: String, val color: Int, val paths: List<List<LatLng>>)
+internal data class AmapRoute(val id: String, val color: Int, val paths: List<List<LatLng>>)
 
 private fun toAmapRoutes(context: Context, routes: List<MapRoute>): List<AmapRoute> {
     val converter = CoordinateConverter(context).from(CoordinateConverter.CoordType.GPS)
@@ -584,12 +794,18 @@ private fun toAmapRoutes(context: Context, routes: List<MapRoute>): List<AmapRou
 
 private val chinaOverview = CameraPosition(LatLng(35.0, 104.0), 3.8f, 0f, 0f)
 
-private class AmapSession private constructor(
+internal class AmapSession private constructor(
     val view: TextureMapView,
     private val map: AMap,
-    private val ready: () -> Unit,
-    private val unavailable: () -> Unit,
+    ready: () -> Unit,
+    unavailable: () -> Unit,
+    onRouteClick: (String) -> Unit,
+    onBearingChanged: (Float) -> Unit,
 ) {
+    private var readyCallback: () -> Unit = ready
+    private var unavailableCallback: () -> Unit = unavailable
+    private var onRouteClickCallback: (String) -> Unit = onRouteClick
+    private var onBearingChangedCallback: (Float) -> Unit = onBearingChanged
     private val overlayJourneys = mutableMapOf<String, String>()
     private val fixIcons = mutableMapOf<Int, BitmapDescriptor>()
     private var running = false
@@ -603,12 +819,31 @@ private class AmapSession private constructor(
     private var hasDrawnRoutes = false
     private val checkRenderedMap = Runnable { confirmRenderedMap() }
 
-    private fun installListeners(onRouteClick: (String) -> Unit, onBearingChanged: (Float) -> Unit) {
+    val isClosed: Boolean get() = closed
+    val isReady: Boolean get() = reportedReady
+
+    fun updateCallbacks(
+        ready: () -> Unit,
+        unavailable: () -> Unit,
+        onRouteClick: (String) -> Unit,
+        onBearingChanged: (Float) -> Unit,
+    ) {
+        readyCallback = ready
+        unavailableCallback = unavailable
+        onRouteClickCallback = onRouteClick
+        onBearingChangedCallback = onBearingChanged
+    }
+
+    private fun reportUnavailable() {
+        unavailableCallback()
+    }
+
+    private fun installListeners() {
         map.addOnMapLoadedListener {
             view.post {
                 if (!closed) {
                     mapTrace("Map engine ready")
-                    engineReady = mapCall(unavailable) { map.showBuildings(true) } != null
+                    engineReady = mapCall(::reportUnavailable) { map.showBuildings(true) } != null
                     if (engineReady) {
                         paintRoutes(geometry)
                         if (tileLoaded) reportReady("Tile loaded") else scheduleRenderCheck()
@@ -621,16 +856,16 @@ private class AmapSession private constructor(
         }
         map.setOnCameraChangeListener(object : AMap.OnCameraChangeListener {
             override fun onCameraChange(position: CameraPosition?) {
-                if (!closed && position != null) onBearingChanged(position.bearing)
+                if (!closed && position != null) onBearingChangedCallback(position.bearing)
             }
 
             override fun onCameraChangeFinish(position: CameraPosition?) {
-                if (!closed && position != null) onBearingChanged(position.bearing)
+                if (!closed && position != null) onBearingChangedCallback(position.bearing)
             }
         })
-        map.setOnPolylineClickListener { line -> overlayJourneys[line.id]?.let(onRouteClick) }
+        map.setOnPolylineClickListener { line -> overlayJourneys[line.id]?.let { onRouteClickCallback(it) } }
         map.setOnMarkerClickListener { marker ->
-            overlayJourneys[marker.id]?.let(onRouteClick)
+            overlayJourneys[marker.id]?.let { onRouteClickCallback(it) }
             true
         }
     }
@@ -646,7 +881,7 @@ private class AmapSession private constructor(
             val failureStartedAt = firstTileFailureAt ?: now.also { firstTileFailureAt = it }
             if (now - failureStartedAt >= 8_000) {
                 mapTrace("Basemap tile requests are failing")
-                unavailable()
+                reportUnavailable()
             }
         }
     }
@@ -656,7 +891,7 @@ private class AmapSession private constructor(
         reportedReady = true
         view.removeCallbacks(checkRenderedMap)
         mapTrace(reason)
-        ready()
+        readyCallback()
     }
 
     private fun scheduleRenderCheck() {
@@ -670,7 +905,7 @@ private class AmapSession private constructor(
         if (closed || !running || reportedReady) return
         renderChecks++
         // A cached viewport can render without a tile request. Read the SDK's frame status.
-        mapCall(unavailable) {
+        mapCall(::reportUnavailable) {
             map.getMapScreenShot(object : AMap.OnMapScreenShotListener {
                 override fun onMapScreenShot(bitmap: Bitmap?) = Unit
 
@@ -690,7 +925,7 @@ private class AmapSession private constructor(
         if (closed || running) return
         running = true
         mapTrace("Map view resumed")
-        mapCall(unavailable) { view.onResume() }
+        mapCall(::reportUnavailable) { view.onResume() }
         scheduleRenderCheck()
     }
 
@@ -727,7 +962,7 @@ private class AmapSession private constructor(
     }
 
     private fun paintRoutes(routes: List<AmapRoute>) {
-        mapCall(unavailable) {
+        mapCall(::reportUnavailable) {
             map.clear()
             overlayJourneys.clear()
             val stroke = 5f * view.resources.displayMetrics.density
@@ -746,7 +981,7 @@ private class AmapSession private constructor(
                 }
             }
             view.doOnLayout {
-                if (!closed && geometry === routes) mapCall(unavailable) { fitCamera(routes) }
+                if (!closed && geometry === routes) mapCall(::reportUnavailable) { fitCamera(routes) }
             }
         }
     }
@@ -819,8 +1054,8 @@ private class AmapSession private constructor(
                 mapTrace("Map view created")
                 val map = checkNotNull(view.map)
                 map.mapType = if (darkTheme) AMap.MAP_TYPE_NIGHT else AMap.MAP_TYPE_NORMAL
-                val session = AmapSession(view, map, ready, unavailable)
-                session.installListeners(onRouteClick, onBearingChanged)
+                val session = AmapSession(view, map, ready, unavailable, onRouteClick, onBearingChanged)
+                session.installListeners()
                 opened = true
                 return session
             } finally {

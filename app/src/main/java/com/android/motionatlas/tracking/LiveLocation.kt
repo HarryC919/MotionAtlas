@@ -69,7 +69,12 @@ internal class LiveLocation(private val context: Context, scope: CoroutineScope)
             val failed = CompletableDeferred<Unit>()
             thread.post {
                 try {
-                    registration = PlatformLocationSource(context, request.provider, thread.looper).subscribe { sample ->
+                    registration = PlatformLocationSource(
+                        context = context,
+                        provider = request.provider,
+                        looper = thread.looper,
+                        allowNetworkFallback = request.provider == LocationManager.GPS_PROVIDER,
+                    ).subscribe { sample ->
                         preview.update { current -> if (current.request === request) current.copy(fix = sample) else current }
                     }
                 } catch (_: RuntimeException) {
@@ -103,7 +108,12 @@ internal class LiveLocation(private val context: Context, scope: CoroutineScope)
             withContext(Dispatchers.Default) { acquisition = HandlerAcquisitionThread() }
             val thread = checkNotNull(acquisition)
             RecordingEngine(
-                PlatformLocationSource(context, LocationManager.GPS_PROVIDER, thread.looper),
+                PlatformLocationSource(
+                    context = context,
+                    provider = LocationManager.GPS_PROVIDER,
+                    looper = thread.looper,
+                    allowNetworkFallback = true,
+                ),
                 store,
                 thread,
                 SystemClock::elapsedRealtimeNanos,

@@ -7,10 +7,22 @@ import kotlin.math.sqrt
 
 private const val NANOS_PER_SECOND = 1_000_000_000.0
 internal const val FIX_GAP_NANOS = 5_000_000_000L
+internal const val NETWORK_FIX_GAP_NANOS = 15_000_000_000L
 private const val EARTH_RADIUS_METERS = 6_371_008.8
 internal const val MAX_HORIZONTAL_ACCURACY_METERS = 25.0
+internal const val MAX_NETWORK_HORIZONTAL_ACCURACY_METERS = 200.0
 internal const val MAX_SPEED_METERS_PER_SECOND = 400.0
 private const val STATIONARY_SPEED_METERS_PER_SECOND = 0.5
+
+internal fun maxAccuracyMetersFor(sourceKind: LocationSourceKind): Double = when (sourceKind) {
+    LocationSourceKind.GNSS -> MAX_HORIZONTAL_ACCURACY_METERS
+    LocationSourceKind.NETWORK -> MAX_NETWORK_HORIZONTAL_ACCURACY_METERS
+}
+
+internal fun maxGapNanosFor(sourceKind: LocationSourceKind): Long = when (sourceKind) {
+    LocationSourceKind.GNSS -> FIX_GAP_NANOS
+    LocationSourceKind.NETWORK -> NETWORK_FIX_GAP_NANOS
+}
 
 internal enum class TransportMode(val id: String) {
     ROAD("road"),
@@ -103,7 +115,7 @@ internal class JourneyAccumulator(
         }
         val accuracyMeters = sample.horizontalAccuracyMeters?.takeIf { it.isFinite() && it >= 0.0 }
             ?: return FixResult.Rejected(FixRejection.INVALID_ACCURACY)
-        if (accuracyMeters > MAX_HORIZONTAL_ACCURACY_METERS) {
+        if (accuracyMeters > maxAccuracyMetersFor(sample.sourceKind)) {
             return FixResult.Rejected(FixRejection.WEAK_ACCURACY)
         }
 
@@ -113,7 +125,14 @@ internal class JourneyAccumulator(
         }
         var speed = providerSpeed?.let { TrackSpeed(it, SpeedSource.PROVIDER, providerSpeedAccuracy) }
         val sincePreviousNanos = previous?.let { fixTime - it.sample.elapsedRealtimeNanos } ?: 0L
-        val boundary = pendingBoundary ?: if (sincePreviousNanos >= FIX_GAP_NANOS) SegmentBoundary.FIX_GAP else null
+        val gapLimitNanos = if (previous?.sample?.sourceKind == LocationSourceKind.NETWORK &&
+            sample.sourceKind == LocationSourceKind.NETWORK
+        ) {
+            NETWORK_FIX_GAP_NANOS
+        } else {
+            FIX_GAP_NANOS
+        }
+        val boundary = pendingBoundary ?: if (sincePreviousNanos >= gapLimitNanos) SegmentBoundary.FIX_GAP else null
 
         if (previous != null && boundary == null) {
             val previousAccuracy = checkNotNull(previous.sample.horizontalAccuracyMeters)
@@ -124,10 +143,12 @@ internal class JourneyAccumulator(
                 return FixResult.Rejected(FixRejection.IMPLAUSIBLE_JUMP)
             }
 
+            val usesNetwork = previous.sample.sourceKind == LocationSourceKind.NETWORK ||
+                sample.sourceKind == LocationSourceKind.NETWORK
             val previousSpeed = previous.sample.speedMetersPerSecond
             val stationary = previousSpeed != null && previousSpeed <= STATIONARY_SPEED_METERS_PER_SECOND &&
                 providerSpeed != null && providerSpeed <= STATIONARY_SPEED_METERS_PER_SECOND
-            if (distance > accuracyRadius || !stationary) distanceMeters += distance
+            if (distance > accuracyRadius || (!usesNetwork && !stationary)) distanceMeters += distance
             observedNanos += sincePreviousNanos
 
             if (speed == null && distance > accuracyRadius) {
@@ -192,8 +213,8 @@ internal class JourneyAccumulator(
         return snapshot()
     }
 
-    fun snapshot(): JourneyMetrics {
-        val activeNanos = activeSinceNanos?.let { elapsedRealtimeNanos() - it } ?: 0L
+    fun snapshot(nowNanos: Long = elapsedRealtimeNanos()): JourneyMetrics {
+        val activeNanos = activeSinceNanos?.let { nowNanos - it } ?: 0L
         return JourneyMetrics(
             mode = mode,
             acceptedPoints = lastPoint?.sequence ?: 0L,

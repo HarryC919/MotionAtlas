@@ -57,6 +57,7 @@ import com.android.motionatlas.domain.TransportMode
 import com.android.motionatlas.tracking.LiveRecordingState
 import com.android.motionatlas.tracking.LocationAccess
 import com.android.motionatlas.tracking.RecordingPhase
+import com.android.motionatlas.tracking.RecordingSnapshot
 import com.android.motionatlas.ui.theme.NumericTextStyle
 import java.util.Locale
 
@@ -461,7 +462,7 @@ internal fun LiveMapTelemetryCard(
     val snapshot = state.snapshot
     val metrics = snapshot.metrics?.takeIf { state.occupied && snapshot.phase != RecordingPhase.ERROR }
     val sinceUpdate = remember(snapshot) { android.os.SystemClock.elapsedRealtimeNanos() }
-    val running = if (snapshot.phase == RecordingPhase.RECORDING) (now - sinceUpdate).coerceAtLeast(0L) else 0L
+    val displayedDurationNanos = liveRecordedDurationNanos(snapshot, now, sinceUpdate)
     val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
 
     Surface(
@@ -497,7 +498,7 @@ internal fun LiveMapTelemetryCard(
                 )
                 MapMetricSlot(
                     label = stringResource(R.string.recording_duration_label),
-                    value = durationLabel(metrics.recordedDurationNanos + running),
+                    value = durationLabel(displayedDurationNanos),
                     valueTestTag = "live_map_duration_value",
                 )
             }
