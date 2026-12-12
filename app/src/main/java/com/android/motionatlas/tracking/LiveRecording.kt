@@ -88,7 +88,8 @@ internal class LiveRecording(
     private var startPlaceCoordinate: PlaceCoordinate? = null
     private var startPlaceJob: Deferred<String?>? = null
     private val finishPlaceJobs = ConcurrentHashMap<String, Job>()
-    private val manuallyEditedJourneys = ConcurrentHashMap.newKeySet<String>()
+    private val manuallyEditedStartPlaces = ConcurrentHashMap.newKeySet<String>()
+    private val manuallyEditedEndPlaces = ConcurrentHashMap.newKeySet<String>()
 
     init {
         scope.launch {
@@ -302,24 +303,31 @@ internal class LiveRecording(
                     cachedStartPlace = cachedStartPlace,
                     resolver = placeResolver,
                 )
-                if (id in manuallyEditedJourneys) return@launch
-                if (startPlace != null || endPlace != null) {
+                val effectiveStart = startPlace.takeUnless { id in manuallyEditedStartPlaces }
+                val effectiveEnd = endPlace.takeUnless { id in manuallyEditedEndPlaces }
+                if (effectiveStart != null || effectiveEnd != null) {
+                    var appliedStart: String? = null
+                    var appliedEnd: String? = null
                     val updated = try {
                         changeHistory("save journey places") { dao ->
-                            if (id in manuallyEditedJourneys) 0
-                            else dao.fillMissingLivePlaces(id, startPlace, endPlace)
+                            val writeStart = startPlace.takeUnless { id in manuallyEditedStartPlaces }
+                            val writeEnd = endPlace.takeUnless { id in manuallyEditedEndPlaces }
+                            appliedStart = writeStart
+                            appliedEnd = writeEnd
+                            if (writeStart == null && writeEnd == null) 0
+                            else dao.fillMissingLivePlaces(id, writeStart, writeEnd)
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
                         null
                     }
-                    if (updated != null && updated > 0 && id !in manuallyEditedJourneys) {
+                    if (updated != null && updated > 0) {
                         mutableState.update { current ->
                             if (current.finishedJourneyId == finishedId && !current.occupied) {
                                 current.copy(
-                                    finishedStartPlace = current.finishedStartPlace ?: startPlace,
-                                    finishedEndPlace = current.finishedEndPlace ?: endPlace,
+                                    finishedStartPlace = current.finishedStartPlace ?: appliedStart,
+                                    finishedEndPlace = current.finishedEndPlace ?: appliedEnd,
                                 )
                             } else {
                                 current
@@ -361,20 +369,36 @@ internal class LiveRecording(
         notes: String,
         startPlace: String = "",
         endPlace: String = "",
+        updateStartPlace: Boolean = true,
+        updateEndPlace: Boolean = true,
     ): Boolean {
-        manuallyEditedJourneys.add(id)
-        finishPlaceJobs.remove(id)?.cancel()
+        if (updateStartPlace) manuallyEditedStartPlaces.add(id)
+        if (updateEndPlace) manuallyEditedEndPlaces.add(id)
+        if (id in manuallyEditedStartPlaces && id in manuallyEditedEndPlaces) {
+            finishPlaceJobs.remove(id)?.cancel()
+        }
         val cleanName = name.trim().ifEmpty { null }
         val cleanNotes = notes.trim().ifEmpty { null }
-        val cleanStart = normalizeEditablePlace(startPlace)
-        val cleanEnd = normalizeEditablePlace(endPlace)
+        val cleanStart = if (updateStartPlace) normalizeEditablePlace(startPlace) else null
+        val cleanEnd = if (updateEndPlace) normalizeEditablePlace(endPlace) else null
         val saved = changeHistory("edit journey") { dao ->
-            dao.updateLiveDetails(id, cleanName, cleanNotes, cleanStart, cleanEnd)
+            dao.updateLiveDetails(
+                id = id,
+                name = cleanName,
+                notes = cleanNotes,
+                startPlace = cleanStart,
+                endPlace = cleanEnd,
+                updateStartPlace = updateStartPlace,
+                updateEndPlace = updateEndPlace,
+            )
         } == 1
-        if (saved) {
+        if (saved && (updateStartPlace || updateEndPlace)) {
             mutableState.update { current ->
                 if (current.finishedJourneyId?.toString() == id && !current.occupied) {
-                    current.copy(finishedStartPlace = cleanStart, finishedEndPlace = cleanEnd)
+                    current.copy(
+                        finishedStartPlace = if (updateStartPlace) cleanStart else current.finishedStartPlace,
+                        finishedEndPlace = if (updateEndPlace) cleanEnd else current.finishedEndPlace,
+                    )
                 } else {
                     current
                 }
@@ -402,15 +426,22 @@ internal class LiveRecording(
 
     suspend fun deleteJourney(id: String): Boolean {
         finishPlaceJobs.remove(id)?.cancel()
-        manuallyEditedJourneys.remove(id)
-        return changeHistory("delete journey") { it.deleteClosed(id, JourneySource.LIVE) } == 1
+        manuallyEditedStartPlaces.remove(id)
+        manuallyEditedEndPlaces.remove(id)
+        val deleted = changeHistory("delete journey") { it.deleteClosed(id, JourneySource.LIVE) } == 1
+        if (deleted) {
+            mutableState.update { it.withoutDeletedJourney(id) }
+        }
+        return deleted
     }
 
     suspend fun clearJourneys(): Boolean {
         val cleared = changeHistory("clear history", JourneyDao::clearLiveHistory) != null
         if (cleared) {
             finishPlaceJobs.keys.toList().forEach { key -> finishPlaceJobs.remove(key)?.cancel() }
-            manuallyEditedJourneys.clear()
+            manuallyEditedStartPlaces.clear()
+            manuallyEditedEndPlaces.clear()
+            mutableState.update { it.withoutDeletedJourney(null) }
         }
         return cleared
     }
@@ -464,6 +495,13 @@ internal class LiveRecording(
         fun get(context: Context): LiveRecording = (context.applicationContext as MotionAtlasApplication).liveRecording
     }
 }
+
+internal fun LiveRecordingState.withoutDeletedJourney(deletedId: String?): LiveRecordingState =
+    if (!occupied && finishedJourneyId != null && (deletedId == null || finishedJourneyId.toString() == deletedId)) {
+        LiveRecordingState()
+    } else {
+        this
+    }
 
 private fun LiveCommand.isAwaiting(phase: RecordingPhase): Boolean = when (this) {
     LiveCommand.PAUSE -> phase == RecordingPhase.RECORDING

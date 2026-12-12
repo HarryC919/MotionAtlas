@@ -15,14 +15,15 @@ internal fun longitudeExtent(longitudes: List<Double>): LongitudeExtent {
     var largestGap = -1.0
     var west = ordered.first()
     for (index in ordered.indices) {
-        val next = ordered.getOrNull(index + 1) ?: ordered.first() + 360.0
+        val isWrap = index == ordered.lastIndex
+        val next = if (isWrap) ordered.first() + 360.0 else ordered[index + 1]
         val gap = next - ordered[index]
         if (gap > largestGap) {
             largestGap = gap
-            west = wrappedLongitude(next)
+            west = if (isWrap) ordered.first() else ordered[index + 1]
         }
     }
-    return LongitudeExtent(west, 360.0 - largestGap)
+    return LongitudeExtent(west, (360.0 - largestGap).coerceAtLeast(0.0))
 }
 
 /** Keep each recorded segment independent and split lines at the display longitude seam. */
@@ -66,7 +67,11 @@ internal class RouteProjection private constructor(
     val width: Double,
     val height: Double,
 ) {
-    fun x(point: RouteCoordinate): Double = wrappedLongitude(point.longitude - west) * longitudeScale
+    fun x(point: RouteCoordinate): Double {
+        val raw = wrappedLongitude(point.longitude) - west
+        val offset = if (raw < 0.0) raw + 360.0 else raw
+        return offset * longitudeScale
+    }
     fun y(point: RouteCoordinate): Double = north - point.latitude
 
     companion object {
@@ -82,4 +87,14 @@ internal class RouteProjection private constructor(
     }
 }
 
-private fun wrappedLongitude(longitude: Double): Double = (longitude % 360.0 + 360.0) % 360.0
+private fun wrappedLongitude(longitude: Double): Double {
+    val remainder = longitude % 360.0
+    return when {
+        remainder < 0.0 -> {
+            val shifted = remainder + 360.0
+            if (shifted >= 360.0) 0.0 else shifted
+        }
+        remainder == 0.0 -> 0.0
+        else -> remainder
+    }
+}

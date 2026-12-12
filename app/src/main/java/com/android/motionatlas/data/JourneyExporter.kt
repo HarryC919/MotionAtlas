@@ -92,9 +92,13 @@ internal object JourneyExporter {
                 }
                 writer.append("        <time>").append(Instant.ofEpochMilli(point.utcTimeMillis).toString()).append("</time>\n")
                 val hasExtensions = point.speedMetersPerSecond != null || point.courseDegrees != null ||
-                    point.horizontalAccuracyMeters != null || point.altitudeDatumId != null || point.boundary != null
+                    point.horizontalAccuracyMeters != null || point.altitudeDatumId != null ||
+                    point.boundary != null || point.sourceKind != null
                 if (hasExtensions) {
                     writer.append("        <extensions>\n")
+                    point.sourceKind?.let { src ->
+                        writer.append("          <ma:location_source>").append(src.name.lowercase(Locale.ROOT)).append("</ma:location_source>\n")
+                    }
                     point.speedMetersPerSecond?.takeIf { it.isFinite() }?.let { spd ->
                         writer.append("          <ma:speed_mps>").append(String.format(Locale.ROOT, "%.3f", spd)).append("</ma:speed_mps>\n")
                     }
@@ -143,7 +147,8 @@ internal object JourneyExporter {
                 writer.append(formatOptional(point.speedAccuracyMetersPerSecond, "%.3f")).append(',')
                 writer.append(formatOptional(point.courseDegrees, "%.2f")).append(',')
                 writer.append(formatOptional(point.altitudeMeters, "%.2f")).append(',')
-                writer.append(escapeCsv(point.altitudeDatumId.orEmpty())).append("\r\n")
+                writer.append(escapeCsv(point.altitudeDatumId.orEmpty())).append(',')
+                writer.append(point.sourceKind?.name?.lowercase(Locale.ROOT).orEmpty()).append("\r\n")
             }
         }
     }
@@ -174,5 +179,5 @@ internal object JourneyExporter {
     internal const val CSV_HEADER =
         "sequence,segment_ordinal,boundary_reason,utc_time_iso,elapsed_realtime_ns," +
             "latitude_wgs84_deg,longitude_wgs84_deg,horizontal_accuracy_m,speed_mps," +
-            "speed_source,speed_accuracy_mps,course_deg,altitude_m,altitude_datum"
+            "speed_source,speed_accuracy_mps,course_deg,altitude_m,altitude_datum,location_source"
 }

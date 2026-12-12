@@ -110,4 +110,5 @@ private fun TrackPoint.toEntity(journeyId: String) = TrackPointEntity(
     speedMetersPerSecond = speed?.metersPerSecond,
     speedSource = speed?.source,
     speedAccuracyMetersPerSecond = speed?.accuracyMetersPerSecond,
+    sourceKind = sample.sourceKind,
 )

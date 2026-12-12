@@ -70,7 +70,7 @@
     <string name="settings_permissions_summary">Review or change what MotionAtlas may access in Android settings.</string>
     <string name="settings_about">About</string>
     <string name="settings_about_version">%1$s %2$s</string>
-    <string name="settings_about_privacy">Journeys stay on this device. There is no account or cloud sync. Location is used only while Live is open or a journey is recording.</string>
+    <string name="settings_about_privacy">Journeys stay on this device with no account or cloud sync. Live location is read only while Live is open or a journey is recording. To label start and end cities, MotionAtlas may send a journey’s start and end coordinates to Android’s platform geocoder when recording starts or finishes, or when you tap Detect from GPS, even with AMap off.</string>
     <string name="settings_about_disclaimer">Readings are GPS estimates. MotionAtlas is not a navigation or certified speed instrument. Do not use it while driving.</string>
     <string name="chart_speed_title">Speed profile</string>
     <string name="chart_speed_peak">Peak %1$s %2$s</string>

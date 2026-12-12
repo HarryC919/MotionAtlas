@@ -1,6 +1,7 @@
 package com.android.motionatlas.ui
 
 import android.content.Context
+import androidx.compose.runtime.mutableStateOf
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -118,7 +119,7 @@ class JourneyDetailTest {
 
     @Test
     fun editDialogSupportsManualPlaceEditingAndGpsDetection() {
-        var saved: List<String>? = null
+        var saved: JourneyDetailsEdit? = null
         val sample = journey("air", "commercial_flight").copy(
             acceptedPoints = 10,
             segmentCount = 1,
@@ -134,7 +135,7 @@ class JourneyDetailTest {
                     failed = false,
                     onDismiss = {},
                     onDetectPlaces = { "Kunshan, Jiangsu, China" to "Los Angeles, CA, US" },
-                    onSave = { name, notes, start, end -> saved = listOf(name, notes, start, end) },
+                    onSave = { edit -> saved = edit },
                 )
             }
         }
@@ -147,7 +148,63 @@ class JourneyDetailTest {
 
         compose.runOnIdle {
             assertEquals(
-                listOf("Transpacific", "", "Kunshan, Jiangsu, China", "San Francisco, CA, US"),
+                JourneyDetailsEdit(
+                    name = "Transpacific",
+                    notes = "",
+                    startPlace = "Kunshan, Jiangsu, China",
+                    endPlace = "San Francisco, CA, US",
+                    updateStartPlace = true,
+                    updateEndPlace = true,
+                ),
+                saved,
+            )
+        }
+    }
+
+    @Test
+    fun editDialogSyncsLateDetectedPlacesAndKeepsUntouchedPlacesOnNameOnlySave() {
+        var saved: JourneyDetailsEdit? = null
+        val state = mutableStateOf(
+            journey("rail", "high_speed_rail").copy(
+                acceptedPoints = 10,
+                segmentCount = 1,
+                name = null,
+                startPlace = null,
+                endPlace = null,
+            ),
+        )
+        compose.setContent {
+            MotionAtlasTheme {
+                EditJourneyDialog(
+                    journey = state.value,
+                    busy = false,
+                    failed = false,
+                    onDismiss = {},
+                    onSave = { edit -> saved = edit },
+                )
+            }
+        }
+
+        compose.onNodeWithTag("edit_journey_name").performTextInput("Morning express")
+        compose.runOnUiThread {
+            state.value = state.value.copy(
+                startPlace = "Kunshan, Jiangsu, China",
+                endPlace = "Shanghai, China",
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Save changes").performClick()
+
+        compose.runOnIdle {
+            assertEquals(
+                JourneyDetailsEdit(
+                    name = "Morning express",
+                    notes = "",
+                    startPlace = "Kunshan, Jiangsu, China",
+                    endPlace = "Shanghai, China",
+                    updateStartPlace = false,
+                    updateEndPlace = false,
+                ),
                 saved,
             )
         }

@@ -93,6 +93,7 @@ internal class JourneyAccumulator(
     private var distanceMeters = 0.0
     private var maxSpeedMetersPerSecond: Double? = null
     private var lastPoint: TrackPoint? = null
+    private var distanceAnchor: TrackPoint? = null
     private var pendingBoundary: SegmentBoundary? = null
     private var latestAcceleration: Double? = null
 
@@ -134,6 +135,7 @@ internal class JourneyAccumulator(
         }
         val boundary = pendingBoundary ?: if (sincePreviousNanos >= gapLimitNanos) SegmentBoundary.FIX_GAP else null
 
+        var advancedAnchor = false
         if (previous != null && boundary == null) {
             val previousAccuracy = checkNotNull(previous.sample.horizontalAccuracyMeters)
             val accuracyRadius = maxOf(previousAccuracy, accuracyMeters)
@@ -148,15 +150,38 @@ internal class JourneyAccumulator(
             val previousSpeed = previous.sample.speedMetersPerSecond
             val stationary = previousSpeed != null && previousSpeed <= STATIONARY_SPEED_METERS_PER_SECOND &&
                 providerSpeed != null && providerSpeed <= STATIONARY_SPEED_METERS_PER_SECOND
-            if (distance > accuracyRadius || (!usesNetwork && !stationary)) distanceMeters += distance
-            observedNanos += sincePreviousNanos
-
-            if (speed == null && distance > accuracyRadius) {
-                val derivedSpeed = distance / seconds
-                if (derivedSpeed <= MAX_SPEED_METERS_PER_SECOND) {
-                    speed = TrackSpeed(derivedSpeed, SpeedSource.DERIVED)
+            if (usesNetwork) {
+                // Anchor coarse network displacement to the last confirmed point so indoor jitter
+                // stays suppressed while steady sub-radius steps still accumulate distance.
+                val anchor = distanceAnchor ?: previous
+                val anchorAccuracy = maxOf(checkNotNull(anchor.sample.horizontalAccuracyMeters), accuracyMeters)
+                val anchorDistance = greatCircleDistanceMeters(anchor.sample, sample)
+                if (anchorDistance > anchorAccuracy) {
+                    distanceMeters += anchorDistance
+                    advancedAnchor = true
+                    if (speed == null) {
+                        val derivedSpeed = if (distance > accuracyRadius) {
+                            distance / seconds
+                        } else {
+                            val anchorSeconds = (fixTime - anchor.sample.elapsedRealtimeNanos) / NANOS_PER_SECOND
+                            if (anchorSeconds > 0.0) anchorDistance / anchorSeconds else null
+                        }
+                        if (derivedSpeed != null && derivedSpeed <= MAX_SPEED_METERS_PER_SECOND) {
+                            speed = TrackSpeed(derivedSpeed, SpeedSource.DERIVED)
+                        }
+                    }
+                }
+            } else {
+                if (distance > accuracyRadius || !stationary) distanceMeters += distance
+                advancedAnchor = true
+                if (speed == null && distance > accuracyRadius) {
+                    val derivedSpeed = distance / seconds
+                    if (derivedSpeed <= MAX_SPEED_METERS_PER_SECOND) {
+                        speed = TrackSpeed(derivedSpeed, SpeedSource.DERIVED)
+                    }
                 }
             }
+            observedNanos += sincePreviousNanos
         }
 
         val point = TrackPoint(
@@ -187,6 +212,9 @@ internal class JourneyAccumulator(
             null
         }
         lastPoint = point
+        if (previous == null || boundary != null || advancedAnchor) {
+            distanceAnchor = point
+        }
         pendingBoundary = null
         return FixResult.Accepted(point)
     }

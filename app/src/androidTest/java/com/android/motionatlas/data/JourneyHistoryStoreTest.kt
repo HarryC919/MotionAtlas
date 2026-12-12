@@ -48,6 +48,7 @@ class JourneyHistoryStoreTest {
         assertNull(original.endPlace)
         val points = dao.points("legacy", 0, 4)
         assertEquals(listOf(1L, 2L), points.map { it.sequence })
+        assertEquals(listOf(null, null), points.map { it.sourceKind })
 
         assertEquals(
             1,
@@ -72,6 +73,11 @@ class JourneyHistoryStoreTest {
             reopened.find("legacy"),
         )
         assertEquals(points, reopened.points("legacy", 0, 4))
+        assertEquals(1, reopened.updateLiveDetails("legacy", "Name only", null, null, null, updateStartPlace = false, updateEndPlace = false))
+        val nameOnly = requireNotNull(reopened.find("legacy"))
+        assertEquals("Name only", nameOnly.name)
+        assertEquals("Kunshan, Jiangsu, China", nameOnly.startPlace)
+        assertEquals("Los Angeles, CA, US", nameOnly.endPlace)
         assertEquals(1, reopened.updateLiveDetails("legacy", null, null, null, null))
         assertEquals(original, reopened.find("legacy"))
     }

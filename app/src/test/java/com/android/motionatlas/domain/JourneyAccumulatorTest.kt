@@ -161,14 +161,14 @@ class JourneyAccumulatorTest {
         assertEquals(0.0, requireNotNull(rail.snapshot().measuredDistanceMeters), 0.0)
         assertNull(p2.speed)
 
-        // 8 seconds later (> 5 s GNSS gap, < 15 s network gap), genuine high-speed rail motion (~667 m)
-        // stays continuous, counts distance and derives speed.
+        // 8 seconds later (> 5 s GNSS gap, < 15 s network gap), genuine high-speed rail motion
+        // stays continuous, counts full displacement from the anchor (0.0 -> 0.0062, ~689.4 m) and derives speed.
         elapsedMillis = 13_000
         val p3 = (rail.record(networkFix(13_000, longitude = 0.0062, accuracy = 80.0)) as FixResult.Accepted).point
         assertEquals(1, p3.segmentOrdinal)
         assertNull(p3.boundary)
         val measured = requireNotNull(rail.snapshot().measuredDistanceMeters)
-        assertEquals(667.2, measured, 2.0)
+        assertEquals(689.4, measured, 2.0)
         assertEquals(SpeedSource.DERIVED, p3.speed?.source)
         assertEquals(83.4, requireNotNull(p3.speed?.metersPerSecond), 1.0)
 
@@ -177,6 +177,65 @@ class JourneyAccumulatorTest {
         val p4 = (rail.record(networkFix(28_000, longitude = 0.0162, accuracy = 80.0)) as FixResult.Accepted).point
         assertEquals(2, p4.segmentOrdinal)
         assertEquals(SegmentBoundary.FIX_GAP, p4.boundary)
+    }
+
+    @Test
+    fun networkFallbackAccumulatesSteadyMovingTripDespiteSubRadiusSteps() {
+        // 54 km/h (15 m/s) over 60 s = 900 m at 2 s network intervals (30 m/step <= 50 m accuracy).
+        val stepDegrees = 30.0 / 111_195.0
+        for (withProviderSpeed in listOf(true, false)) {
+            elapsedMillis = 0
+            val metro = JourneyAccumulator(TransportMode.RAIL) { MILLISECONDS.toNanos(elapsedMillis) }
+            for (step in 0..30) {
+                val timeMs = step * 2_000L
+                elapsedMillis = timeMs
+                val sample = networkFix(
+                    elapsedMillis = timeMs,
+                    longitude = step * stepDegrees,
+                    accuracy = 50.0,
+                    speed = if (withProviderSpeed) 15.0 else null,
+                )
+                val result = metro.record(sample)
+                assertEquals(FixResult.Accepted::class.java, result.javaClass)
+            }
+            val snapshot = metro.snapshot()
+            assertEquals(31L, snapshot.acceptedPoints)
+            assertEquals(1, snapshot.segmentCount)
+            assertEquals(900.0, requireNotNull(snapshot.measuredDistanceMeters), 2.0)
+            assertEquals(15.0, requireNotNull(snapshot.maxSpeedMetersPerSecond), 0.2)
+            assertEquals(15.0, requireNotNull(snapshot.observedAverageSpeedMetersPerSecond), 0.2)
+        }
+    }
+
+    @Test
+    fun networkFallbackSuppressesOscillatingStationaryJitterAroundAnchor() {
+        elapsedMillis = 0
+        val rail = JourneyAccumulator(TransportMode.RAIL) { MILLISECONDS.toNanos(elapsedMillis) }
+        val offsetsMeters = listOf(0.0, 50.0, -50.0, 60.0, -60.0, 40.0, -30.0)
+        offsetsMeters.forEachIndexed { index, offsetMeters ->
+            val timeMs = index * 2_000L
+            elapsedMillis = timeMs
+            val result = rail.record(
+                networkFix(timeMs, longitude = offsetMeters / 111_195.0, accuracy = 80.0),
+            )
+            assertEquals(FixResult.Accepted::class.java, result.javaClass)
+        }
+        val snapshot = rail.snapshot()
+        assertEquals(0.0, requireNotNull(snapshot.measuredDistanceMeters), 0.0)
+        assertNull(snapshot.maxSpeedMetersPerSecond)
+    }
+
+    @Test
+    fun briefNetworkFallbackBetweenGnssFixesPreservesGnssDistance() {
+        elapsedMillis = 0
+        val rail = JourneyAccumulator(TransportMode.RAIL) { MILLISECONDS.toNanos(elapsedMillis) }
+        rail.record(fix(0, longitude = 0.0, speed = 10.0))
+        elapsedMillis = 3_000
+        rail.record(networkFix(3_000, longitude = 30.0 / 111_195.0, accuracy = 60.0))
+        elapsedMillis = 6_000
+        rail.record(fix(6_000, longitude = 60.0 / 111_195.0, speed = 10.0))
+
+        assertEquals(60.0, requireNotNull(rail.snapshot().measuredDistanceMeters), 0.5)
     }
 
     private fun accepted(sample: LocationSample): TrackPoint {
@@ -194,12 +253,18 @@ class JourneyAccumulatorTest {
         speedMetersPerSecond = speed,
     )
 
-    private fun networkFix(elapsedMillis: Long, longitude: Double, accuracy: Double) = LocationSample(
+    private fun networkFix(
+        elapsedMillis: Long,
+        longitude: Double,
+        accuracy: Double,
+        speed: Double? = null,
+    ) = LocationSample(
         utcTimeMillis = elapsedMillis,
         elapsedRealtimeNanos = MILLISECONDS.toNanos(elapsedMillis),
         latitudeDegrees = 0.0,
         longitudeDegrees = longitude,
         horizontalAccuracyMeters = accuracy,
+        speedMetersPerSecond = speed,
         sourceKind = LocationSourceKind.NETWORK,
     )
 }

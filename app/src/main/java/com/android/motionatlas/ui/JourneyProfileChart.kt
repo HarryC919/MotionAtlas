@@ -57,20 +57,23 @@ internal fun buildProfileSeries(
     samples: List<ProfileSample>,
     zeroBaseline: Boolean,
     minimumSpan: Double,
+    continuityKey: ((ProfileSample) -> Int)? = null,
     extract: (ProfileSample) -> Double?,
 ): ProfileSeries? {
     if (samples.isEmpty()) return null
+    val resolvedContinuityKey = continuityKey ?: inferContinuityKey(extract)
     val startNanos = samples.first().elapsedRealtimeNanos
     val endNanos = samples.last().elapsedRealtimeNanos
     val spanNanos = (endNanos - startNanos).coerceAtLeast(0L)
 
     val segments = mutableListOf<List<ChartPoint>>()
     var current = mutableListOf<ChartPoint>()
-    var currentSegmentOrdinal: Int? = null
+    var currentContinuityKey: Int? = null
     var minVal = Double.POSITIVE_INFINITY
     var maxVal = Double.NEGATIVE_INFINITY
     var sawMissing = false
     val distinctSegments = HashSet<Int>()
+    val distinctContinuityKeys = HashSet<Int>()
 
     for (sample in samples) {
         distinctSegments.add(sample.segmentOrdinal)
@@ -81,14 +84,16 @@ internal fun buildProfileSeries(
                 segments.add(current)
                 current = mutableListOf()
             }
-            currentSegmentOrdinal = null
+            currentContinuityKey = null
             continue
         }
-        if (currentSegmentOrdinal != null && sample.segmentOrdinal != currentSegmentOrdinal && current.isNotEmpty()) {
+        val key = resolvedContinuityKey(sample)
+        distinctContinuityKeys.add(key)
+        if (currentContinuityKey != null && key != currentContinuityKey && current.isNotEmpty()) {
             segments.add(current)
             current = mutableListOf()
         }
-        currentSegmentOrdinal = sample.segmentOrdinal
+        currentContinuityKey = key
         val fractionX = if (spanNanos > 0L) {
             ((sample.elapsedRealtimeNanos - startNanos).toDouble() / spanNanos.toDouble()).toFloat().coerceIn(0f, 1f)
         } else {
@@ -112,8 +117,32 @@ internal fun buildProfileSeries(
         axisMin = floor(minVal - pad)
         axisMax = ceil(maxVal + pad).coerceAtLeast(axisMin + minimumSpan)
     }
-    val hasGaps = distinctSegments.size > 1 || sawMissing || segments.size > 1
+    val hasGaps = distinctSegments.size > 1 || distinctContinuityKeys.size > 1 || sawMissing || segments.size > 1
     return ProfileSeries(segments, minVal, maxVal, axisMin, axisMax, spanNanos, hasGaps)
+}
+
+private fun inferContinuityKey(extract: (ProfileSample) -> Double?): (ProfileSample) -> Int {
+    val speedProbe = extract(
+        ProfileSample(
+            segmentOrdinal = 0,
+            elapsedRealtimeNanos = 0L,
+            speedMetersPerSecond = 1.0,
+            altitudeMeters = null,
+        ),
+    ) != null
+    val altitudeProbe = extract(
+        ProfileSample(
+            segmentOrdinal = 0,
+            elapsedRealtimeNanos = 0L,
+            speedMetersPerSecond = null,
+            altitudeMeters = 1.0,
+        ),
+    ) != null
+    return when {
+        speedProbe && !altitudeProbe -> ProfileSample::speedContinuousRun
+        altitudeProbe && !speedProbe -> ProfileSample::altitudeContinuousRun
+        else -> ProfileSample::segmentOrdinal
+    }
 }
 
 @Composable
@@ -126,7 +155,12 @@ internal fun JourneyProfileCharts(
 ) {
     if (samples.isEmpty()) return
     val speedSeries = remember(samples, speedUnit) {
-        buildProfileSeries(samples, zeroBaseline = true, minimumSpan = 1.0) { sample ->
+        buildProfileSeries(
+            samples = samples,
+            zeroBaseline = true,
+            minimumSpan = 1.0,
+            continuityKey = ProfileSample::speedContinuousRun,
+        ) { sample ->
             sample.speedMetersPerSecond?.let { convertSpeed(it, speedUnit) }
         }
     }
@@ -134,7 +168,12 @@ internal fun JourneyProfileCharts(
     val altitudeSeries = remember(samples, useFeet) {
         val factor = if (useFeet) 1.0 / 0.3048 else 1.0
         val minSpan = if (useFeet) 30.0 else 10.0
-        buildProfileSeries(samples, zeroBaseline = false, minimumSpan = minSpan) { sample ->
+        buildProfileSeries(
+            samples = samples,
+            zeroBaseline = false,
+            minimumSpan = minSpan,
+            continuityKey = ProfileSample::altitudeContinuousRun,
+        ) { sample ->
             sample.altitudeMeters?.let { it * factor }
         }
     }

@@ -1,5 +1,6 @@
 package com.android.motionatlas.data
 
+import com.android.motionatlas.domain.LocationSourceKind
 import com.android.motionatlas.domain.SegmentBoundary
 import com.android.motionatlas.domain.SpeedSource
 import com.android.motionatlas.tracking.JourneySource
@@ -43,6 +44,7 @@ class JourneyExporterTest {
             speedMetersPerSecond = 84.25,
             speedSource = SpeedSource.PROVIDER,
             speedAccuracyMetersPerSecond = 0.35,
+            sourceKind = LocationSourceKind.GNSS,
         ),
         TrackPointEntity(
             journeyId = "rail-1",
@@ -60,6 +62,7 @@ class JourneyExporterTest {
             speedMetersPerSecond = null,
             speedSource = null,
             speedAccuracyMetersPerSecond = null,
+            sourceKind = LocationSourceKind.NETWORK,
         ),
     )
 
@@ -82,6 +85,8 @@ class JourneyExporterTest {
             assertEquals(2, Regex("</trkseg>").findAll(gpx).count())
             assertTrue(gpx.contains("lat=\"31.3851234\" lon=\"120.9812345\""))
             assertTrue(gpx.contains("<ele>28.40</ele>"))
+            assertTrue(gpx.contains("<ma:location_source>gnss</ma:location_source>"))
+            assertTrue(gpx.contains("<ma:location_source>network</ma:location_source>"))
             assertTrue(gpx.contains("<ma:speed_mps>84.250</ma:speed_mps>"))
             assertTrue(gpx.contains("<ma:segment_boundary>fix_gap</ma:segment_boundary>"))
             // Second point has no altitude or speed: must not fabricate <ele>0</ele> or speed 0.
@@ -103,9 +108,9 @@ class JourneyExporterTest {
             assertEquals(3, lines.size)
             assertEquals(JourneyExporter.CSV_HEADER, lines[0])
             assertTrue(lines[1].startsWith("1,1,,"))
-            assertTrue(lines[1].contains(",31.3851234,120.9812345,4.50,84.250,provider,0.350,92.50,28.40,wgs84_ellipsoid"))
+            assertTrue(lines[1].contains(",31.3851234,120.9812345,4.50,84.250,provider,0.350,92.50,28.40,wgs84_ellipsoid,gnss"))
             assertTrue(lines[2].startsWith("2,2,fix_gap,"))
-            assertTrue(lines[2].endsWith(",31.3860000,120.9900000,6.00,,,,,,"))
+            assertTrue(lines[2].endsWith(",31.3860000,120.9900000,6.00,,,,,,,network"))
             assertFalse(lines[2].contains("null"))
         } finally {
             Locale.setDefault(originalLocale)

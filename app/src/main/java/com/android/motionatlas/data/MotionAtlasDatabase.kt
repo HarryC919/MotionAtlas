@@ -14,6 +14,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
+import com.android.motionatlas.domain.LocationSourceKind
 import com.android.motionatlas.domain.SegmentBoundary
 import com.android.motionatlas.domain.SpeedSource
 import com.android.motionatlas.tracking.JourneySource
@@ -76,6 +77,7 @@ internal data class TrackPointEntity(
     val speedMetersPerSecond: Double?,
     val speedSource: SpeedSource?,
     val speedAccuracyMetersPerSecond: Double?,
+    val sourceKind: LocationSourceKind? = null,
 )
 
 internal data class TrackCoordinate(
@@ -89,7 +91,29 @@ internal data class ProfileSample(
     val elapsedRealtimeNanos: Long,
     val speedMetersPerSecond: Double?,
     val altitudeMeters: Double?,
+    val speedContinuousRun: Int = segmentOrdinal,
+    val altitudeContinuousRun: Int = segmentOrdinal,
 )
+
+internal data class ProfileRow(
+    val sequence: Long,
+    val segmentOrdinal: Int,
+    val elapsedRealtimeNanos: Long,
+    val speedMetersPerSecond: Double?,
+    val altitudeMeters: Double?,
+) {
+    fun toSample(
+        speedContinuousRun: Int = segmentOrdinal,
+        altitudeContinuousRun: Int = segmentOrdinal,
+    ): ProfileSample = ProfileSample(
+        segmentOrdinal = segmentOrdinal,
+        elapsedRealtimeNanos = elapsedRealtimeNanos,
+        speedMetersPerSecond = speedMetersPerSecond,
+        altitudeMeters = altitudeMeters,
+        speedContinuousRun = speedContinuousRun,
+        altitudeContinuousRun = altitudeContinuousRun,
+    )
+}
 
 internal data class JourneyModeTotals(
     val modeId: String,
@@ -210,28 +234,14 @@ internal interface JourneyDao {
 
     @Query(
         """
-        WITH samples AS (
-            SELECT p.sequence, p.segmentOrdinal, p.elapsedRealtimeNanos, p.speedMetersPerSecond, p.altitudeMeters
-            FROM track_points AS p
-            WHERE p.journeyId = :id AND p.sequence < :lastSequence AND (
-                p.sequence = 1 OR p.sequence % :step = 0 OR p.boundary IS NOT NULL OR EXISTS (
-                    SELECT 1 FROM track_points AS p_next
-                    WHERE p_next.journeyId = p.journeyId AND p_next.sequence = p.sequence + 1
-                        AND p_next.boundary IS NOT NULL
-                )
-            )
-            ORDER BY p.sequence
-            LIMIT :prefixLimit
-        ), profile AS (
-            SELECT sequence, segmentOrdinal, elapsedRealtimeNanos, speedMetersPerSecond, altitudeMeters FROM samples
-            UNION ALL
-            SELECT sequence, segmentOrdinal, elapsedRealtimeNanos, speedMetersPerSecond, altitudeMeters FROM track_points
-            WHERE journeyId = :id AND sequence = :lastSequence
-        )
-        SELECT segmentOrdinal, elapsedRealtimeNanos, speedMetersPerSecond, altitudeMeters FROM profile ORDER BY sequence
+        SELECT sequence, segmentOrdinal, elapsedRealtimeNanos, speedMetersPerSecond, altitudeMeters
+        FROM track_points
+        WHERE journeyId = :id AND sequence > :afterSequence
+        ORDER BY sequence
+        LIMIT :limit
         """,
     )
-    fun profileSamples(id: String, lastSequence: Long, step: Long, prefixLimit: Int): List<ProfileSample>
+    fun profileSamplesPage(id: String, afterSequence: Long, limit: Int): List<ProfileRow>
 
     @Query(
         """
@@ -257,7 +267,10 @@ internal interface JourneyDao {
     @Query(
         """
         UPDATE journeys
-        SET name = :name, notes = :notes, startPlace = :startPlace, endPlace = :endPlace
+        SET name = :name,
+            notes = :notes,
+            startPlace = CASE WHEN :updateStartPlace != 0 THEN :startPlace ELSE startPlace END,
+            endPlace = CASE WHEN :updateEndPlace != 0 THEN :endPlace ELSE endPlace END
         WHERE id = :id AND source = 'LIVE' AND status <> 'OPEN'
         """,
     )
@@ -267,6 +280,8 @@ internal interface JourneyDao {
         notes: String?,
         startPlace: String?,
         endPlace: String?,
+        updateStartPlace: Boolean = true,
+        updateEndPlace: Boolean = true,
     ): Int
 
     @Query(
@@ -296,10 +311,11 @@ internal interface JourneyDao {
 
 @Database(
     entities = [JourneyEntity::class, TrackPointEntity::class],
-    version = 3,
+    version = 4,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
+        AutoMigration(from = 3, to = 4),
     ],
 )
 internal abstract class MotionAtlasDatabase : RoomDatabase() {

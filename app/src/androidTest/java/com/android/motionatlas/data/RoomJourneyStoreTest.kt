@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.motionatlas.domain.JourneyMetrics
 import com.android.motionatlas.domain.LocationSample
+import com.android.motionatlas.domain.LocationSourceKind
 import com.android.motionatlas.domain.SegmentBoundary
 import com.android.motionatlas.domain.TrackPoint
 import com.android.motionatlas.domain.TransportMode
@@ -90,6 +91,7 @@ class RoomJourneyStoreTest {
         assertEquals((1L..6L).toList(), points.map { it.sequence })
         assertEquals(listOf(1, 1, 1, 2, 2, 2), points.map { it.segmentOrdinal })
         assertEquals(SegmentBoundary.PAUSE, points[3].boundary)
+        assertEquals(List(6) { LocationSourceKind.GNSS }, points.map { it.sourceKind })
         assertEquals(rail.steps.mapNotNull { it.sample?.longitudeDegrees }, points.map { it.longitudeDegrees })
         val writer = requireNotNull(snapshot.diagnostics.storageThread)
         Log.i("MotionAtlasRoomTest", "Rail SQLite writes on ${writer.name} (TID ${writer.osThreadId})")
@@ -251,6 +253,19 @@ class RoomJourneyStoreTest {
         assertEquals(listOf(1.0, 5.0, 12.0), tightlyBounded.points.map { it.longitudeDegrees })
     }
 
+    @Test
+    fun persistedTrackPointsRetainGnssAndNetworkSourceKindAcrossReopen() {
+        val store = RoomJourneyStore(database)
+        store.open(header)
+        store.append(header.id, batch(1, sourceKind = LocationSourceKind.GNSS))
+        store.append(header.id, batch(2, sourceKind = LocationSourceKind.NETWORK))
+        store.finish(header.id, RecordingCommit(RecordingResult.SAVED, batch(2, LocationSourceKind.NETWORK).checkpoint, 13_000L, 0L, 0L))
+
+        reopen()
+        val points = database.journeys().points(header.id.toString(), afterSequence = 0, limit = 8)
+        assertEquals(listOf(LocationSourceKind.GNSS, LocationSourceKind.NETWORK), points.map { it.sourceKind })
+    }
+
     private fun reopen() {
         database.close()
         database = MotionAtlasDatabase.open(context, databaseName)
@@ -261,7 +276,7 @@ class RoomJourneyStoreTest {
         return ReplayFixture.parseAll(data).single { it.mode == TransportMode.RAIL }
     }
 
-    private fun batch(sequence: Long) = RecordingBatch(
+    private fun batch(sequence: Long, sourceKind: LocationSourceKind = LocationSourceKind.GNSS) = RecordingBatch(
         points = listOf(
             TrackPoint(
                 sample = LocationSample(
@@ -270,6 +285,7 @@ class RoomJourneyStoreTest {
                     latitudeDegrees = 0.0,
                     longitudeDegrees = 0.0,
                     horizontalAccuracyMeters = 3.0,
+                    sourceKind = sourceKind,
                 ),
                 sequence = sequence,
                 segmentOrdinal = 1,

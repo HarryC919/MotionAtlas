@@ -373,8 +373,18 @@ private fun JourneyDetailPage(
             failed = failed,
             onDismiss = { editOpen = false },
             onDetectPlaces = { live.detectJourneyPlaces(id) },
-        ) { name, notes, startPlace, endPlace ->
-            perform({ live.saveJourneyDetails(id, name, notes, startPlace, endPlace) })
+        ) { edit ->
+            perform({
+                live.saveJourneyDetails(
+                    id = id,
+                    name = edit.name,
+                    notes = edit.notes,
+                    startPlace = edit.startPlace,
+                    endPlace = edit.endPlace,
+                    updateStartPlace = edit.updateStartPlace,
+                    updateEndPlace = edit.updateEndPlace,
+                )
+            })
         }
     } else if (deleteOpen) {
         ConfirmJourneyDeletion(

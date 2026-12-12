@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +31,15 @@ import com.android.motionatlas.R
 import com.android.motionatlas.data.JourneyEntity
 import kotlinx.coroutines.launch
 
+internal data class JourneyDetailsEdit(
+    val name: String,
+    val notes: String,
+    val startPlace: String,
+    val endPlace: String,
+    val updateStartPlace: Boolean = true,
+    val updateEndPlace: Boolean = true,
+)
+
 @Composable
 internal fun EditJourneyDialog(
     journey: JourneyEntity,
@@ -37,16 +47,30 @@ internal fun EditJourneyDialog(
     failed: Boolean,
     onDismiss: () -> Unit,
     onDetectPlaces: (suspend () -> Pair<String?, String?>)? = null,
-    onSave: (name: String, notes: String, startPlace: String, endPlace: String) -> Unit,
+    onSave: (JourneyDetailsEdit) -> Unit,
 ) {
     var name by rememberSaveable(journey.id) { mutableStateOf(journey.name.orEmpty()) }
     var startPlace by rememberSaveable(journey.id) { mutableStateOf(journey.startPlace.orEmpty()) }
     var endPlace by rememberSaveable(journey.id) { mutableStateOf(journey.endPlace.orEmpty()) }
+    var startPlaceEdited by rememberSaveable(journey.id) { mutableStateOf(false) }
+    var endPlaceEdited by rememberSaveable(journey.id) { mutableStateOf(false) }
     var notes by rememberSaveable(journey.id) { mutableStateOf(journey.notes.orEmpty()) }
     var detecting by remember(journey.id) { mutableStateOf(false) }
     var detectFailed by remember(journey.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val fieldsEnabled = !busy && !detecting
+
+    // Sync background place resolution into untouched fields so saving a name never erases them.
+    LaunchedEffect(journey.id, journey.startPlace) {
+        if (!startPlaceEdited && journey.startPlace != null) {
+            startPlace = journey.startPlace
+        }
+    }
+    LaunchedEffect(journey.id, journey.endPlace) {
+        if (!endPlaceEdited && journey.endPlace != null) {
+            endPlace = journey.endPlace
+        }
+    }
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -66,6 +90,7 @@ internal fun EditJourneyDialog(
                     value = startPlace,
                     onValueChange = {
                         startPlace = it
+                        startPlaceEdited = true
                         detectFailed = false
                     },
                     modifier = Modifier.fillMaxWidth().testTag("edit_journey_start_place"),
@@ -78,6 +103,7 @@ internal fun EditJourneyDialog(
                     value = endPlace,
                     onValueChange = {
                         endPlace = it
+                        endPlaceEdited = true
                         detectFailed = false
                     },
                     modifier = Modifier.fillMaxWidth().testTag("edit_journey_end_place"),
@@ -99,8 +125,14 @@ internal fun EditJourneyDialog(
                                     val detected = runHistoryRequest(onDetectPlaces).getOrNull()
                                     val detectedStart = detected?.first
                                     val detectedEnd = detected?.second
-                                    if (detectedStart != null) startPlace = detectedStart
-                                    if (detectedEnd != null) endPlace = detectedEnd
+                                    if (detectedStart != null) {
+                                        startPlace = detectedStart
+                                        startPlaceEdited = true
+                                    }
+                                    if (detectedEnd != null) {
+                                        endPlace = detectedEnd
+                                        endPlaceEdited = true
+                                    }
                                     if (detectedStart == null && detectedEnd == null) detectFailed = true
                                 } finally {
                                     detecting = false
@@ -137,7 +169,21 @@ internal fun EditJourneyDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = fieldsEnabled, onClick = { onSave(name, notes, startPlace, endPlace) }) {
+            TextButton(
+                enabled = fieldsEnabled,
+                onClick = {
+                    onSave(
+                        JourneyDetailsEdit(
+                            name = name,
+                            notes = notes,
+                            startPlace = startPlace,
+                            endPlace = endPlace,
+                            updateStartPlace = startPlaceEdited,
+                            updateEndPlace = endPlaceEdited,
+                        ),
+                    )
+                },
+            ) {
                 Text(stringResource(if (busy) R.string.journey_saving_details else R.string.journey_save_details))
             }
         },
