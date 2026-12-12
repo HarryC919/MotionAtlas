@@ -1,6 +1,23 @@
 # MotionAtlas
 
-MotionAtlas is a native Android course project for live movement measurements and a local history of recorded journeys across road, rail, air and water. The Debug build also includes a synthetic replay screen.
+MotionAtlas is a native Android app for recording road, rail, air and water journeys. Track speed and distance in real time, revisit routes and explore your travel history on your device. No account is required.
+
+[Download APK](https://github.com/HarryC919/MotionAtlas/releases) · [Privacy notice](PRIVACY.md) · [Contact](#contact)
+
+## Install on Android
+
+On an ARM device running Android 10 or later, open [GitHub Releases](https://github.com/HarryC919/MotionAtlas/releases) and download the signed APK under **Assets**. For version 1.0.0, choose `MotionAtlas-v1.0.0.apk`. Open the file on your device and follow the Android installation prompts.
+
+**Switching from a Debug build?** The signed release uses a different certificate. Export any journeys you want to keep before uninstalling the Debug build. Uninstalling removes local history, and MotionAtlas cannot import exported tracks back into the app.
+
+## Explore MotionAtlas
+
+- **Live** shows current readings and lets you start, pause, resume and save a journey.
+- **Atlas** displays recorded routes with an optional AMap basemap.
+- **Journeys** lets you review tracks, edit names, notes and places, and export GPX or CSV files.
+- **Statistics** shows travel highlights, passport stamps, personal records and a calendar. Select a record or a day to revisit a journey.
+
+Journey history stays in app-private storage. Android may use an online service to look up start and end places even when AMap is off. See the [privacy notice](PRIVACY.md) for location use, map requests, exports and deletion.
 
 ## Prerequisites
 
@@ -58,6 +75,10 @@ The project builds with route-only display when the SDK ZIP or key is absent. Bu
 - [Implementation sequence](docs/IMPLEMENTATION_SEQUENCE.md)
 - [Technical sources and licenses](docs/REFERENCES.md)
 - [Evaluation protocol](docs/evaluation/README.md) and [course portfolio plan](docs/portfolio/README.md)
+
+## Contact
+
+For bug reports and feature requests, [open a GitHub issue](https://github.com/HarryC919/MotionAtlas/issues/new). For direct questions or privacy concerns, [email the maintainer](mailto:henghao2004@outlook.com). Keep coordinates, route files and identifying screenshots out of public issues.
 
 ## Version control
 

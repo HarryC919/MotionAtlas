@@ -58,4 +58,4 @@ Debug builds also keep up to ten local recording summaries for troubleshooting. 
 
 ## Questions
 
-For general questions, contact the maintainer through the [MotionAtlas project on GitHub](https://github.com/HarryC919/MotionAtlas). Keep private information out of public reports, including route files, coordinates, place names and screenshots that identify a journey.
+For general questions, [open a GitHub issue](https://github.com/HarryC919/MotionAtlas/issues/new). For private questions or privacy concerns, [email the maintainer](mailto:henghao2004@outlook.com). Keep private information out of public reports, including route files, coordinates, place names and screenshots that identify a journey.
