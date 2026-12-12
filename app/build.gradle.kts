@@ -9,7 +9,7 @@ plugins {
 }
 
 val amapArchive = rootProject.file(
-    providers.gradleProperty("amapSdkZip").getOrElse("tmp/AMap_Android_SDK_All.zip"),
+    providers.gradleProperty("amapSdkZip").getOrElse("local-sdk/AMap_Android_SDK_All.zip"),
 )
 val amapKeyLine = Regex("""\s*(?:export\s+)?AMAP_API_KEY\s*=\s*(?:"([A-Za-z0-9]+)"|'([A-Za-z0-9]+)'|([A-Za-z0-9]+))(?:\s+#.*)?\s*""")
 val amapKey = providers.fileContents(rootProject.layout.projectDirectory.file(".env"))

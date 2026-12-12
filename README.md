@@ -43,7 +43,7 @@ Atlas shows recent recorded routes by mode and date. Tap a route on the map or i
 
 ### Enable the AMap basemap
 
-1. Download the official all-in-one Android SDK containing full 3D Map 11.3.300 and place it at `tmp/AMap_Android_SDK_All.zip`. To use a copy elsewhere, pass `-PamapSdkZip=/absolute/path/to/AMap_Android_SDK_All.zip` to Gradle. [AMap SDK downloads](https://lbs.amap.com/api/android-sdk/download)
+1. Download the official all-in-one Android SDK containing full 3D Map 11.3.300 and place it at `local-sdk/AMap_Android_SDK_All.zip`. To use a copy elsewhere, pass `-PamapSdkZip=/absolute/path/to/AMap_Android_SDK_All.zip` to Gradle. [AMap SDK downloads](https://lbs.amap.com/api/android-sdk/download)
 2. Add `AMAP_API_KEY=<your Android SDK key>` to the repository-root `.env`. Bind the key to `com.android.motionatlas` and the SHA-1 of the APK's signing certificate. Run `./gradlew :app:signingReport` to find the debug SHA-1. [AMap key binding](https://lbs.amap.com/faq/android/map-sdk/create-project/43260)
 3. Rebuild on an ARM Android device, open **Atlas**, choose **Use AMap** and review the privacy disclosure. To switch back to the route-only view, turn off **AMap basemap** in **Settings → Map**. Routes also display without a basemap while it loads or is unavailable.
 
