@@ -1,0 +1,27 @@
+<resources>
+    <string name="stats_highlights">Your Highlights</string>
+    <string name="stats_split">%1$s led with %2$s. %3$s accounted for %4$s of your %5$s.</string>
+    <string name="stats_leader">%1$s led with %2$d of %3$s and %4$s recorded.</string>
+    <string name="stats_single">Your longest %1$s journey covered %2$s of the %3$s recorded.</string>
+    <string name="stats_first">You recorded your first %1$s journey.</string>
+    <string name="stats_passport">Travel Passport</string>
+    <string name="stats_stamp_count">Modes earned · %1$d of %2$d</string>
+    <string name="stats_lifetime">All time · All modes</string>
+    <string name="stats_earned">Earned</string>
+    <string name="stats_locked">Locked</string>
+    <string name="stats_unlock">Save a journey in %1$s mode to earn this stamp.</string>
+    <string name="stats_stamp_date">First journey · %1$s</string>
+    <string name="stats_open_first">View first journey</string>
+    <string name="stats_close">Close</string>
+    <string name="stats_records">Personal Records</string>
+    <string name="stats_selection">In this selection</string>
+    <string name="stats_duration">Longest recording</string>
+    <string name="stats_calendar">Travel Calendar</string>
+    <string name="stats_prev_month">Previous month</string>
+    <string name="stats_next_month">Next month</string>
+    <string name="stats_legend">• 1    •• 2    ••• 3+ journeys</string>
+    <string name="stats_no_month">No journeys this month</string>
+    <string name="stats_earlier">Earlier</string>
+    <string name="stats_later">Later</string>
+    <string name="stats_day_label">%1$s · %2$s</string>
+</resources>

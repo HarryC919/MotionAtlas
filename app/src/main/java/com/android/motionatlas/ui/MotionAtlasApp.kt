@@ -339,7 +339,11 @@ internal fun MotionAtlasApp(
                     )
                 }
                 else -> tabState.SaveableStateProvider(HomeTab.STATISTICS.name) {
-                    StatisticsScreen(live, speedUnitPreferences, onGoLive = { selectedTab = HomeTab.LIVE })
+                    StatisticsScreen(
+                        live, speedUnitPreferences,
+                        onOpenJourney = { openJourneyId = it },
+                        onGoLive = { selectedTab = HomeTab.LIVE },
+                    )
                 }
             }
         }

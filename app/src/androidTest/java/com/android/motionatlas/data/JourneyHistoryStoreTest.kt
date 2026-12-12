@@ -83,6 +83,32 @@ class JourneyHistoryStoreTest {
     }
 
     @Test
+    fun statisticsCardsShareSavedScopeAndBreakTiesByStartThenId() {
+        val dao = database.journeys()
+        val a = journey("a", 100).copy(maxSpeedMetersPerSecond = 10.0)
+        listOf(
+            a.copy(id = "z"), a, a.copy(id = "b", startedAtUtcMillis = 110),
+            a.copy(id = "excluded", status = JourneyStatus.INTERRUPTED, measuredDistanceMeters = 500.0),
+            a.copy(id = "sim", source = JourneySource.SIMULATION, maxSpeedMetersPerSecond = 50.0),
+            a.copy(id = "outside", startedAtUtcMillis = 200, recordedDurationNanos = 99_000_000_000),
+            a.copy(id = "rail", modeId = "rail", observedDurationNanos = 0, maxSpeedMetersPerSecond = null),
+        ).forEach(dao::insert)
+        assertEquals(PassportStamp("road", 4, "a", 100), dao.passport().single { it.modeId == "road" })
+        assertEquals(JourneySpan(100, 110), dao.span(null, 100, 200))
+        assertEquals("a", dao.longest(null, 100, 200)?.id)
+        assertEquals("a", dao.fastest(null, 100, 200)?.id)
+        assertEquals("a", dao.longestRecording(null, 100, 200)?.id)
+        assertNull(dao.longest("rail", 100, 200))
+        assertNull(dao.fastest("rail", 100, 200))
+        assertEquals(DayTotals(1, null), dao.dayTotals("rail", 100, 200))
+        assertEquals(DayTotals(4, 369.0), dao.dayTotals(null, 100, 200))
+        assertEquals(listOf("a", "z"), dao.dayPage("road", 100, 200, 2, 1).map { it.id })
+        dao.deleteClosed("a", JourneySource.LIVE)
+        dao.deleteClosed("rail", JourneySource.LIVE)
+        assertEquals(PassportStamp("road", 3, "z", 100), dao.passport().single())
+    }
+
+    @Test
     fun statisticsUseTheHalfOpenWindowAndCountOnlySavedLiveJourneys() {
         val dao = database.journeys()
         val road = journey("road", start = 100)

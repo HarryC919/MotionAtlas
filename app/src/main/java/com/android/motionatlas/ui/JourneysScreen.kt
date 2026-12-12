@@ -210,7 +210,7 @@ private fun DateHeader(date: LocalDate, zone: ZoneId) {
 }
 
 @Composable
-private fun JourneyRow(journey: JourneyEntity, timeFormat: DateFormat, distanceUnit: DistanceUnit, onClick: () -> Unit) {
+internal fun JourneyRow(journey: JourneyEntity, timeFormat: DateFormat, distanceUnit: DistanceUnit, onClick: () -> Unit) {
     val mode = transportModeOf(journey.modeId)
     Surface(
         onClick = onClick,

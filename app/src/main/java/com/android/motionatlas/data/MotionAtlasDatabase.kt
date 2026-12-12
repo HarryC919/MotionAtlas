@@ -127,7 +127,7 @@ internal data class JourneyModeTotals(
 )
 
 @Dao
-internal interface JourneyDao {
+internal interface JourneyDao : StatisticsQueries {
     @Insert
     fun insert(journey: JourneyEntity)
 

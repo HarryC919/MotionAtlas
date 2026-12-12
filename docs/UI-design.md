@@ -270,7 +270,7 @@ The builder may choose the internal representation, provided it is keyed by stab
 - Under **By transport mode**, use ordered rows with mode icon/label, journey count, distance, and the existing proportional horizontal bars.
 - Bars use transport colors with dark-theme adaptations. Values and labels remain available without reading color.
 - Loading, no matching journeys, and failure states use the shared state component; failure includes Retry.
-- Do not add new chart types, simulated records, or statistical definitions. A calendar **This year** range joins the rolling ranges (ADR 0006).
+- The [Statistics extension](STATS-design.md) adds mode artwork, highlights, a lifetime passport, personal records and a local start-date calendar. Keep the calendar **This year** range alongside the rolling ranges (ADR 0006).
 
 ## Settings, speed units, and dialogs
 

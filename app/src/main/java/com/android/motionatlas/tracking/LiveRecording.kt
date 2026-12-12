@@ -20,7 +20,7 @@ import com.android.motionatlas.data.ExportFormat
 import com.android.motionatlas.data.JourneyDao
 import com.android.motionatlas.data.JourneyEntity
 import com.android.motionatlas.data.JourneyExporter
-import com.android.motionatlas.data.JourneyModeTotals
+import com.android.motionatlas.data.StatisticsSnapshot
 import com.android.motionatlas.data.JourneyPage
 import com.android.motionatlas.data.JourneyRoute
 import com.android.motionatlas.data.JourneyStatus
@@ -363,8 +363,25 @@ internal class LiveRecording(
         journey?.let { dao.route(it, DETAIL_POINT_LIMIT, includeProfile = true) }
     }
 
-    suspend fun journeyTotals(sinceUtcMillis: Long, untilUtcMillis: Long): List<JourneyModeTotals> =
-        accessHistory("statistics") { it.modeTotals(sinceUtcMillis, untilUtcMillis, FIX_GAP_NANOS) }
+    suspend fun statistics(mode: String?, start: Long, end: Long) = accessHistory("statistics") { dao ->
+        database.runInTransaction<StatisticsSnapshot> {
+            StatisticsSnapshot(
+                dao.modeTotals(start, end, FIX_GAP_NANOS).filter { mode == null || it.modeId == mode },
+                dao.passport(),
+                dao.span(mode, start, end),
+                dao.longest(mode, start, end),
+                dao.fastest(mode, start, end),
+                dao.longestRecording(mode, start, end),
+            )
+        }
+    }
+
+    suspend fun calendarDays(mode: String?, days: Map<Long, LongRange>) = accessHistory("statistics month") { dao ->
+        days.mapValues { (_, range) -> dao.dayTotals(mode, range.first, range.last + 1) }
+    }
+
+    suspend fun calendarPage(mode: String?, range: LongRange, offset: Int, limit: Int) =
+        accessHistory("statistics day") { dao -> dao.dayPage(mode, range.first, range.last + 1, limit, offset) }
 
     suspend fun saveJourneyDetails(
         id: String,
