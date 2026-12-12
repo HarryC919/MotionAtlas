@@ -34,7 +34,7 @@ The [Room-backed replay milestone](evaluation/README.md#room-backed-replay) and 
 ## 4. Atlas and statistics
 
 - The [full AMap 3D Map SDK](adr/0005-map-provider.md) is integrated. Atlas and journey details display segmented paths, with bounded reads, filters and a route-only fallback. The [map verification record](evaluation/README.md#atlas-and-amap) covers OnePlus tile loading and emulator network-loss behavior.
-- Statistics show date-range and mode aggregates over saved live records. Coverage and history verification are recorded in [evaluation](evaluation/README.md#journey-management-and-statistics). Known-route alignment and the Rail field trial remain physical-device checks.
+- Statistics show date-range and mode aggregates over saved live records. Coverage and history verification are recorded in [evaluation](evaluation/README.md#journey-management-and-statistics), and the completed [December 12 Rail and Road field trials](evaluation/README.md#december-12-physical-field-trials-rail-and-road) provide physical-device Metro, High-Speed Rail and Car evidence on the OnePlus PLC110.
 
 ## 5. Evaluation and submission
 
