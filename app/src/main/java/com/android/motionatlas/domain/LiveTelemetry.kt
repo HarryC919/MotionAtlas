@@ -24,13 +24,204 @@ internal fun computeLongitudinalAcceleration(
     previousElapsedNanos: Long,
     currentSpeedMetersPerSecond: Double?,
     currentElapsedNanos: Long,
+    maxGapNanos: Long = FIX_GAP_NANOS,
 ): Double? {
     val previousSpeed = previousSpeedMetersPerSecond?.takeIf { it in 0.0..MAX_SPEED_METERS_PER_SECOND } ?: return null
     val currentSpeed = currentSpeedMetersPerSecond?.takeIf { it in 0.0..MAX_SPEED_METERS_PER_SECOND } ?: return null
     val deltaNanos = currentElapsedNanos - previousElapsedNanos
-    if (deltaNanos < MIN_ACCELERATION_INTERVAL_NANOS || deltaNanos >= FIX_GAP_NANOS) return null
+    if (deltaNanos < MIN_ACCELERATION_INTERVAL_NANOS || deltaNanos >= maxGapNanos) return null
     val acceleration = (currentSpeed - previousSpeed) / (deltaNanos / NANOS_PER_SECOND)
     return acceleration.takeIf { it.isFinite() && abs(it) <= MAX_PLAUSIBLE_ACCELERATION_MPS2 }
+}
+
+/** Immutable preview telemetry derived from visible-screen fixes without creating a journey. */
+internal data class PreviewTelemetry(
+    val fix: LocationSample? = null,
+    val accepted: Boolean = false,
+    val directSpeed: TrackSpeed? = null,
+    val latestSpeed: TrackSpeed? = null,
+    val latestSpeedElapsedRealtimeNanos: Long? = null,
+    val latestSpeedValidUntilElapsedRealtimeNanos: Long? = null,
+    val accelerationMetersPerSecondSquared: Double? = null,
+)
+
+/**
+ * Mode-aware speed and acceleration estimator for Live preview (idle or paused).
+ * Mirrors [JourneyAccumulator] validation and anchor-based coarse speed derivation so weak GNSS
+ * and network fallback behave consistently before and during recording.
+ */
+internal class LivePreviewTracker(private val mode: TransportMode) {
+    private var previousSample: LocationSample? = null
+    private var previousSpeed: TrackSpeed? = null
+    private val coarseSpeedWindow = CoarseSpeedWindow()
+    private var latestSpeed: TrackSpeed? = null
+    private var latestSpeedNanos: Long? = null
+    private var latestSpeedValidUntilNanos: Long? = null
+
+    fun onSample(sample: LocationSample?): PreviewTelemetry {
+        if (sample == null) {
+            reset()
+            return PreviewTelemetry()
+        }
+        val providerLost = sample.followsProviderLoss
+        if (providerLost) {
+            reset()
+        }
+        if (sample.latitudeDegrees !in -90.0..90.0 || sample.longitudeDegrees !in -180.0..180.0) {
+            return PreviewTelemetry(fix = sample, accepted = false)
+        }
+        val accuracyMeters = sample.horizontalAccuracyMeters?.takeIf { it.isFinite() && it >= 0.0 }
+            ?: return PreviewTelemetry(fix = sample, accepted = false)
+        if (accuracyMeters > maxAccuracyMetersFor(sample.sourceKind, mode)) {
+            return PreviewTelemetry(fix = sample, accepted = false)
+        }
+        val fixTime = sample.elapsedRealtimeNanos
+        val previous = previousSample
+        if (previous != null && fixTime <= previous.elapsedRealtimeNanos) {
+            return PreviewTelemetry(fix = sample, accepted = false)
+        }
+
+        val providerSpeed = sample.speedMetersPerSecond?.takeIf { it in 0.0..MAX_SPEED_METERS_PER_SECOND }
+        val providerSpeedAccuracy = providerSpeed?.let {
+            sample.speedAccuracyMetersPerSecond?.takeIf { it.isFinite() && it >= 0.0 }
+        }
+        var speed = providerSpeed?.let { TrackSpeed(it, SpeedSource.PROVIDER, providerSpeedAccuracy) }
+        val sincePreviousNanos = previous?.let { fixTime - it.elapsedRealtimeNanos } ?: 0L
+        val gapLimitNanos = if (previous != null &&
+            isCoarseLocation(previous, mode) &&
+            isCoarseLocation(sample, mode)
+        ) {
+            maxOf(
+                maxGapNanosFor(previous.sourceKind, mode, previous.horizontalAccuracyMeters),
+                maxGapNanosFor(sample.sourceKind, mode, accuracyMeters),
+            )
+        } else {
+            FIX_GAP_NANOS
+        }
+        val broken = providerLost || (previous != null && sincePreviousNanos >= gapLimitNanos)
+        if (previous == null || broken) {
+            coarseSpeedWindow.reset()
+        }
+
+        var derivedCoarseSpeed = false
+        if (previous != null && !broken) {
+            val previousAccuracy = checkNotNull(previous.horizontalAccuracyMeters)
+            val accuracyRadius = maxOf(previousAccuracy, accuracyMeters)
+            val seconds = sincePreviousNanos / NANOS_PER_SECOND
+            val distance = greatCircleDistanceMeters(
+                previous.latitudeDegrees,
+                previous.longitudeDegrees,
+                sample.latitudeDegrees,
+                sample.longitudeDegrees,
+            )
+            if (distance > MAX_SPEED_METERS_PER_SECOND * seconds + previousAccuracy + accuracyMeters) {
+                return PreviewTelemetry(fix = sample, accepted = false)
+            }
+
+            val usesCoarseAnchor = isCoarseLocation(previous, mode) || isCoarseLocation(sample, mode)
+            if (usesCoarseAnchor) {
+                if (speed == null) {
+                    val derivedSpeed = coarseSpeedWindow.deriveSpeedMetersPerSecond(sample)
+                    if (derivedSpeed != null && derivedSpeed <= MAX_SPEED_METERS_PER_SECOND) {
+                        speed = TrackSpeed(derivedSpeed, SpeedSource.DERIVED)
+                        derivedCoarseSpeed = true
+                    }
+                }
+            } else {
+                if (speed == null && distance > accuracyRadius) {
+                    val derivedSpeed = distance / seconds
+                    if (derivedSpeed <= MAX_SPEED_METERS_PER_SECOND) {
+                        speed = TrackSpeed(derivedSpeed, SpeedSource.DERIVED)
+                    }
+                }
+            }
+        }
+
+        val acceleration = if (previous != null && !broken) {
+            computeLongitudinalAcceleration(
+                previousSpeedMetersPerSecond = previousSpeed?.metersPerSecond,
+                previousElapsedNanos = previous.elapsedRealtimeNanos,
+                currentSpeedMetersPerSecond = speed?.metersPerSecond,
+                currentElapsedNanos = fixTime,
+                maxGapNanos = gapLimitNanos,
+            )
+        } else {
+            null
+        }
+        val sampleValidityNanos = maxGapNanosFor(sample.sourceKind, mode, accuracyMeters)
+        if (speed != null) {
+            latestSpeed = speed
+            latestSpeedNanos = fixTime
+            latestSpeedValidUntilNanos = fixTime + sampleValidityNanos
+        } else if (broken || !isCoarseLocation(sample, mode) ||
+            (latestSpeedValidUntilNanos != null && fixTime >= requireNotNull(latestSpeedValidUntilNanos))
+        ) {
+            latestSpeed = null
+            latestSpeedNanos = null
+            latestSpeedValidUntilNanos = null
+        }
+        coarseSpeedWindow.recordSample(
+            sample,
+            providerSpeed,
+            advanceOrigin = derivedCoarseSpeed || !isCoarseLocation(sample, mode),
+        )
+        previousSample = sample
+        previousSpeed = speed
+        return PreviewTelemetry(
+            fix = sample,
+            accepted = true,
+            directSpeed = speed,
+            latestSpeed = latestSpeed,
+            latestSpeedElapsedRealtimeNanos = latestSpeedNanos,
+            latestSpeedValidUntilElapsedRealtimeNanos = latestSpeedValidUntilNanos,
+            accelerationMetersPerSecondSquared = acceleration,
+        )
+    }
+
+    private fun reset() {
+        previousSample = null
+        previousSpeed = null
+        coarseSpeedWindow.reset()
+        latestSpeed = null
+        latestSpeedNanos = null
+        latestSpeedValidUntilNanos = null
+    }
+}
+
+/**
+ * Resolves the live speed to display for either preview or recording.
+ * Keeps the most recent derived/provider speed across intermediate coarse ticks only within the
+ * original speed reading's own validity window, preventing expired strong-GPS readings from
+ * reappearing after switching to weak GNSS or network fallback.
+ */
+internal fun resolveLiveTrackSpeed(
+    fix: LocationSample?,
+    mode: TransportMode,
+    accepted: Boolean,
+    directSpeed: TrackSpeed?,
+    heldSpeed: TrackSpeed?,
+    heldSpeedElapsedRealtimeNanos: Long?,
+    heldSpeedValidUntilElapsedRealtimeNanos: Long?,
+    nowElapsedRealtimeNanos: Long,
+): TrackSpeed? {
+    if (fix == null || !accepted) return null
+    val fixAgeNanos = nowElapsedRealtimeNanos - fix.elapsedRealtimeNanos
+    val maxGapNanos = maxGapNanosFor(fix.sourceKind, mode, fix.horizontalAccuracyMeters)
+    if (fixAgeNanos !in 0L until maxGapNanos) return null
+    if (directSpeed != null && directSpeed.metersPerSecond in 0.0..MAX_SPEED_METERS_PER_SECOND) {
+        return directSpeed
+    }
+    if (heldSpeed == null || heldSpeedElapsedRealtimeNanos == null ||
+        heldSpeedValidUntilElapsedRealtimeNanos == null || !isCoarseLocation(fix, mode)
+    ) {
+        return null
+    }
+    if (nowElapsedRealtimeNanos !in heldSpeedElapsedRealtimeNanos until heldSpeedValidUntilElapsedRealtimeNanos) {
+        return null
+    }
+    val heldAgeNanos = nowElapsedRealtimeNanos - heldSpeedElapsedRealtimeNanos
+    if (heldAgeNanos !in 0L until maxGapNanos) return null
+    return heldSpeed.takeIf { it.metersPerSecond in 0.0..MAX_SPEED_METERS_PER_SECOND }
 }
 
 /**

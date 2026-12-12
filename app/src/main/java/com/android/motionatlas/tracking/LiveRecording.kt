@@ -107,6 +107,9 @@ internal class LiveRecording(
     fun preview(provider: String): AutoCloseable = location.showPreview(provider)
 
     @MainThread
+    fun setPreviewMode(mode: TransportMode) = location.setPreviewMode(mode)
+
+    @MainThread
     fun requestStart(activity: ComponentActivity, spec: RecordingSpec) {
         if (state.value.occupied || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         if (activity.locationAccess() != LocationAccess.PRECISE || !activity.providerEnabled(LocationManager.GPS_PROVIDER)) {
@@ -147,7 +150,7 @@ internal class LiveRecording(
     @MainThread
     suspend fun begin(spec: RecordingSpec): RecordingEngine {
         prepareDatabase()
-        val active = location.createEngine(RoomJourneyStore(database))
+        val active = location.createEngine(RoomJourneyStore(database), spec.mode)
         val current = state.value
         val id = checkNotNull(current.requestedJourneyId)
         val earlyStop = if (current.pendingCommand == LiveCommand.STOP) requestedStopResult() else null

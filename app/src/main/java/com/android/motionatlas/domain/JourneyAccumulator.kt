@@ -8,20 +8,164 @@ import kotlin.math.sqrt
 private const val NANOS_PER_SECOND = 1_000_000_000.0
 internal const val FIX_GAP_NANOS = 5_000_000_000L
 internal const val NETWORK_FIX_GAP_NANOS = 15_000_000_000L
+internal const val WEAK_GNSS_FIX_GAP_NANOS = 15_000_000_000L
 private const val EARTH_RADIUS_METERS = 6_371_008.8
 internal const val MAX_HORIZONTAL_ACCURACY_METERS = 25.0
+internal const val WATER_MAX_GNSS_ACCURACY_METERS = 50.0
+internal const val RAIL_MAX_GNSS_ACCURACY_METERS = 150.0
+internal const val AIR_MAX_GNSS_ACCURACY_METERS = 250.0
 internal const val MAX_NETWORK_HORIZONTAL_ACCURACY_METERS = 200.0
+internal const val WATER_MAX_NETWORK_ACCURACY_METERS = 300.0
+internal const val RAIL_MAX_NETWORK_ACCURACY_METERS = 1_000.0
+internal const val AIR_MAX_NETWORK_ACCURACY_METERS = 1_500.0
 internal const val MAX_SPEED_METERS_PER_SECOND = 400.0
 private const val STATIONARY_SPEED_METERS_PER_SECOND = 0.5
+private const val COARSE_DIRECT_STEP_MIN_SECONDS = 4.0
+private const val MAX_COARSE_SPEED_WINDOW_CLUSTERS = 96
+private const val MIN_DWELL_CLUSTER_RADIUS_METERS = 2.0
+private const val DWELL_CLUSTER_ACCURACY_FRACTION = 0.02
+private const val MIN_DWELL_NANOS = 15_000_000_000L
 
-internal fun maxAccuracyMetersFor(sourceKind: LocationSourceKind): Double = when (sourceKind) {
-    LocationSourceKind.GNSS -> MAX_HORIZONTAL_ACCURACY_METERS
-    LocationSourceKind.NETWORK -> MAX_NETWORK_HORIZONTAL_ACCURACY_METERS
+// A tighter circle entirely inside the old one refines the position without proving travel.
+private fun refinesPosition(oldRadius: Double, newRadius: Double, distance: Double): Boolean =
+    newRadius < oldRadius && distance + newRadius <= oldRadius
+
+/**
+ * Speed history for validated fixes in a single segment. Each cluster retains its actual fixes
+ * so a change in accuracy never assigns one reading's uncertainty to another position.
+ */
+internal class CoarseSpeedWindow(private val maxClusters: Int = MAX_COARSE_SPEED_WINDOW_CLUSTERS) {
+    private class Cluster(val first: LocationSample) {
+        var best = first
+        var latest = first
+    }
+
+    private val clusters = ArrayDeque<Cluster>(maxClusters)
+    private var motionOrigin: Cluster? = null
+
+    private val LocationSample.radius: Double get() = checkNotNull(horizontalAccuracyMeters)
+
+    fun reset() {
+        clusters.clear()
+        motionOrigin = null
+    }
+
+    private fun outsideOrigin(sample: LocationSample, origin: Cluster): Boolean =
+        greatCircleDistanceMeters(origin.best, sample) > maxOf(origin.best.radius, sample.radius)
+
+    fun deriveSpeedMetersPerSecond(sample: LocationSample): Double? {
+        val origin = motionOrigin ?: return null
+        // Keep oscillations within the origin's uncertainty circle from producing a speed.
+        if (!outsideOrigin(sample, origin)) return null
+
+        var shortFallback: Double? = null
+        // Retain the origin even when slow motion outlasts the bounded history.
+        for (index in clusters.lastIndex downTo -1) {
+            val candidate = if (index >= 0) clusters[index].latest else origin.latest
+            val seconds = (sample.elapsedRealtimeNanos - candidate.elapsedRealtimeNanos) / NANOS_PER_SECOND
+            if (seconds <= 0.0) continue
+            val distance = greatCircleDistanceMeters(candidate, sample)
+            if (distance <= maxOf(candidate.radius, sample.radius)) continue
+            val speed = distance / seconds
+            if (speed > MAX_SPEED_METERS_PER_SECOND) continue
+            if (seconds >= COARSE_DIRECT_STEP_MIN_SECONDS) return speed
+            if (shortFallback == null) shortFallback = speed
+        }
+        return shortFallback
+    }
+
+    fun recordSample(sample: LocationSample, providerSpeed: Double?, advanceOrigin: Boolean) {
+        if (providerSpeed != null && providerSpeed <= STATIONARY_SPEED_METERS_PER_SECOND) {
+            reset()
+        }
+        val current = appendOrUpdateCluster(sample)
+        val origin = motionOrigin
+        if (origin == null || advanceOrigin || (providerSpeed != null && outsideOrigin(sample, origin))) {
+            motionOrigin = current
+            return
+        }
+        if (clusters.size == 1) return
+        val stopped = providerSpeed == null && isDwell(current)
+        if (stopped || improvesOrigin(origin.best, sample)) {
+            // A sustained stop or a tighter location replaces the old baseline. Do not
+            // include pre-stop time or the correction itself in the next speed estimate.
+            clusters.clear()
+            clusters.addLast(current)
+            motionOrigin = current
+        }
+    }
+
+    private fun improvesOrigin(origin: LocationSample, sample: LocationSample): Boolean =
+        sample.radius < origin.radius &&
+            refinesPosition(origin.radius, sample.radius, greatCircleDistanceMeters(origin, sample))
+
+    private fun isDwell(cluster: Cluster): Boolean {
+        val duration = cluster.latest.elapsedRealtimeNanos - cluster.first.elapsedRealtimeNanos
+        if (duration < MIN_DWELL_NANOS) return false
+        // A large uncertainty radius can also contain steady travel. Check displacement over time.
+        val distance = greatCircleDistanceMeters(cluster.first, cluster.latest)
+        return distance <= STATIONARY_SPEED_METERS_PER_SECOND * (duration / NANOS_PER_SECOND)
+    }
+
+    private fun appendOrUpdateCluster(sample: LocationSample): Cluster {
+        val tail = clusters.lastOrNull()
+        if (tail != null) {
+            val dwellRadius = maxOf(
+                MIN_DWELL_CLUSTER_RADIUS_METERS,
+                minOf(tail.best.radius, sample.radius) * DWELL_CLUSTER_ACCURACY_FRACTION,
+            )
+            if (greatCircleDistanceMeters(tail.first, sample) < dwellRadius) {
+                if (sample.radius < tail.best.radius) tail.best = sample
+                tail.latest = sample
+                return tail
+            }
+        }
+        if (clusters.size == maxClusters) clusters.removeFirst()
+        return Cluster(sample).also { clusters.addLast(it) }
+    }
 }
 
-internal fun maxGapNanosFor(sourceKind: LocationSourceKind): Long = when (sourceKind) {
-    LocationSourceKind.GNSS -> FIX_GAP_NANOS
-    LocationSourceKind.NETWORK -> NETWORK_FIX_GAP_NANOS
+internal fun maxAccuracyMetersFor(
+    sourceKind: LocationSourceKind,
+    mode: TransportMode = TransportMode.ROAD,
+): Double = when (sourceKind) {
+    LocationSourceKind.GNSS -> when (mode) {
+        TransportMode.ROAD -> MAX_HORIZONTAL_ACCURACY_METERS
+        TransportMode.WATER -> WATER_MAX_GNSS_ACCURACY_METERS
+        TransportMode.RAIL -> RAIL_MAX_GNSS_ACCURACY_METERS
+        TransportMode.AIR -> AIR_MAX_GNSS_ACCURACY_METERS
+    }
+    LocationSourceKind.NETWORK -> when (mode) {
+        TransportMode.ROAD -> MAX_NETWORK_HORIZONTAL_ACCURACY_METERS
+        TransportMode.WATER -> WATER_MAX_NETWORK_ACCURACY_METERS
+        TransportMode.RAIL -> RAIL_MAX_NETWORK_ACCURACY_METERS
+        TransportMode.AIR -> AIR_MAX_NETWORK_ACCURACY_METERS
+    }
+}
+
+internal fun isAcceptedWeakGnss(sample: LocationSample, mode: TransportMode): Boolean {
+    if (sample.sourceKind != LocationSourceKind.GNSS) return false
+    val accuracy = sample.horizontalAccuracyMeters ?: return false
+    val modeMax = maxAccuracyMetersFor(LocationSourceKind.GNSS, mode)
+    return modeMax > MAX_HORIZONTAL_ACCURACY_METERS &&
+        accuracy > MAX_HORIZONTAL_ACCURACY_METERS &&
+        accuracy <= modeMax
+}
+
+internal fun isCoarseLocation(sample: LocationSample, mode: TransportMode): Boolean =
+    sample.sourceKind == LocationSourceKind.NETWORK || isAcceptedWeakGnss(sample, mode)
+
+internal fun maxGapNanosFor(
+    sourceKind: LocationSourceKind,
+    mode: TransportMode = TransportMode.ROAD,
+    horizontalAccuracyMeters: Double? = null,
+): Long = when {
+    sourceKind == LocationSourceKind.NETWORK -> NETWORK_FIX_GAP_NANOS
+    horizontalAccuracyMeters != null &&
+        maxAccuracyMetersFor(LocationSourceKind.GNSS, mode) > MAX_HORIZONTAL_ACCURACY_METERS &&
+        horizontalAccuracyMeters > MAX_HORIZONTAL_ACCURACY_METERS &&
+        horizontalAccuracyMeters <= maxAccuracyMetersFor(LocationSourceKind.GNSS, mode) -> WEAK_GNSS_FIX_GAP_NANOS
+    else -> FIX_GAP_NANOS
 }
 
 internal enum class TransportMode(val id: String) {
@@ -94,11 +238,24 @@ internal class JourneyAccumulator(
     private var maxSpeedMetersPerSecond: Double? = null
     private var lastPoint: TrackPoint? = null
     private var distanceAnchor: TrackPoint? = null
+    private val coarseSpeedWindow = CoarseSpeedWindow()
     private var pendingBoundary: SegmentBoundary? = null
     private var latestAcceleration: Double? = null
+    private var lastKnownSpeed: TrackSpeed? = null
+    private var lastKnownSpeedNanos: Long? = null
+    private var lastKnownSpeedValidUntilNanos: Long? = null
 
     val latestAccelerationMetersPerSecondSquared: Double?
         get() = latestAcceleration
+
+    val latestSpeed: TrackSpeed?
+        get() = lastKnownSpeed
+
+    val latestSpeedElapsedRealtimeNanos: Long?
+        get() = lastKnownSpeedNanos
+
+    val latestSpeedValidUntilElapsedRealtimeNanos: Long?
+        get() = lastKnownSpeedValidUntilNanos
 
     fun record(sample: LocationSample): FixResult {
         val activeSince = activeSinceNanos ?: return FixResult.Rejected(FixRejection.NOT_RECORDING)
@@ -116,7 +273,7 @@ internal class JourneyAccumulator(
         }
         val accuracyMeters = sample.horizontalAccuracyMeters?.takeIf { it.isFinite() && it >= 0.0 }
             ?: return FixResult.Rejected(FixRejection.INVALID_ACCURACY)
-        if (accuracyMeters > maxAccuracyMetersFor(sample.sourceKind)) {
+        if (accuracyMeters > maxAccuracyMetersFor(sample.sourceKind, mode)) {
             return FixResult.Rejected(FixRejection.WEAK_ACCURACY)
         }
 
@@ -126,16 +283,24 @@ internal class JourneyAccumulator(
         }
         var speed = providerSpeed?.let { TrackSpeed(it, SpeedSource.PROVIDER, providerSpeedAccuracy) }
         val sincePreviousNanos = previous?.let { fixTime - it.sample.elapsedRealtimeNanos } ?: 0L
-        val gapLimitNanos = if (previous?.sample?.sourceKind == LocationSourceKind.NETWORK &&
-            sample.sourceKind == LocationSourceKind.NETWORK
+        val gapLimitNanos = if (previous != null &&
+            isCoarseLocation(previous.sample, mode) &&
+            isCoarseLocation(sample, mode)
         ) {
-            NETWORK_FIX_GAP_NANOS
+            maxOf(
+                maxGapNanosFor(previous.sample.sourceKind, mode, previous.sample.horizontalAccuracyMeters),
+                maxGapNanosFor(sample.sourceKind, mode, accuracyMeters),
+            )
         } else {
             FIX_GAP_NANOS
         }
         val boundary = pendingBoundary ?: if (sincePreviousNanos >= gapLimitNanos) SegmentBoundary.FIX_GAP else null
+        if (previous == null || boundary != null) {
+            coarseSpeedWindow.reset()
+        }
 
         var advancedAnchor = false
+        var derivedCoarseSpeed = false
         if (previous != null && boundary == null) {
             val previousAccuracy = checkNotNull(previous.sample.horizontalAccuracyMeters)
             val accuracyRadius = maxOf(previousAccuracy, accuracyMeters)
@@ -145,30 +310,29 @@ internal class JourneyAccumulator(
                 return FixResult.Rejected(FixRejection.IMPLAUSIBLE_JUMP)
             }
 
-            val usesNetwork = previous.sample.sourceKind == LocationSourceKind.NETWORK ||
-                sample.sourceKind == LocationSourceKind.NETWORK
+            val usesCoarseAnchor = isCoarseLocation(previous.sample, mode) || isCoarseLocation(sample, mode)
             val previousSpeed = previous.sample.speedMetersPerSecond
             val stationary = previousSpeed != null && previousSpeed <= STATIONARY_SPEED_METERS_PER_SECOND &&
                 providerSpeed != null && providerSpeed <= STATIONARY_SPEED_METERS_PER_SECOND
-            if (usesNetwork) {
-                // Anchor coarse network displacement to the last confirmed point so indoor jitter
-                // stays suppressed while steady sub-radius steps still accumulate distance.
+            if (usesCoarseAnchor) {
+                // Anchor coarse network or weak-GNSS displacement to the last confirmed point so
+                // indoor/cabin jitter stays suppressed while steady sub-radius steps accumulate distance.
                 val anchor = distanceAnchor ?: previous
-                val anchorAccuracy = maxOf(checkNotNull(anchor.sample.horizontalAccuracyMeters), accuracyMeters)
+                val anchorAccuracy = checkNotNull(anchor.sample.horizontalAccuracyMeters)
                 val anchorDistance = greatCircleDistanceMeters(anchor.sample, sample)
-                if (anchorDistance > anchorAccuracy) {
+                if (anchorDistance > maxOf(anchorAccuracy, accuracyMeters)) {
                     distanceMeters += anchorDistance
                     advancedAnchor = true
-                    if (speed == null) {
-                        val derivedSpeed = if (distance > accuracyRadius) {
-                            distance / seconds
-                        } else {
-                            val anchorSeconds = (fixTime - anchor.sample.elapsedRealtimeNanos) / NANOS_PER_SECOND
-                            if (anchorSeconds > 0.0) anchorDistance / anchorSeconds else null
-                        }
-                        if (derivedSpeed != null && derivedSpeed <= MAX_SPEED_METERS_PER_SECOND) {
-                            speed = TrackSpeed(derivedSpeed, SpeedSource.DERIVED)
-                        }
+                } else if (refinesPosition(anchorAccuracy, accuracyMeters, anchorDistance)) {
+                    advancedAnchor = true
+                }
+                // Derive coarse speed through CoarseSpeedWindow independently of distanceAnchor so
+                // an offset during a dwell never blocks or discards subsequent walking progress.
+                if (speed == null) {
+                    val derivedSpeed = coarseSpeedWindow.deriveSpeedMetersPerSecond(sample)
+                    if (derivedSpeed != null && derivedSpeed <= MAX_SPEED_METERS_PER_SECOND) {
+                        speed = TrackSpeed(derivedSpeed, SpeedSource.DERIVED)
+                        derivedCoarseSpeed = true
                     }
                 }
             } else {
@@ -207,10 +371,28 @@ internal class JourneyAccumulator(
                 previousElapsedNanos = previous.sample.elapsedRealtimeNanos,
                 currentSpeedMetersPerSecond = speed?.metersPerSecond,
                 currentElapsedNanos = fixTime,
+                maxGapNanos = gapLimitNanos,
             )
         } else {
             null
         }
+        val sampleValidityNanos = maxGapNanosFor(sample.sourceKind, mode, accuracyMeters)
+        if (speed != null) {
+            lastKnownSpeed = speed
+            lastKnownSpeedNanos = fixTime
+            lastKnownSpeedValidUntilNanos = fixTime + sampleValidityNanos
+        } else if (boundary != null || !isCoarseLocation(sample, mode) ||
+            (lastKnownSpeedValidUntilNanos != null && fixTime >= requireNotNull(lastKnownSpeedValidUntilNanos))
+        ) {
+            lastKnownSpeed = null
+            lastKnownSpeedNanos = null
+            lastKnownSpeedValidUntilNanos = null
+        }
+        coarseSpeedWindow.recordSample(
+            sample,
+            providerSpeed,
+            advanceOrigin = derivedCoarseSpeed || !isCoarseLocation(sample, mode),
+        )
         lastPoint = point
         if (previous == null || boundary != null || advancedAnchor) {
             distanceAnchor = point
@@ -224,6 +406,10 @@ internal class JourneyAccumulator(
         closeActiveInterval()
         pendingBoundary = SegmentBoundary.PAUSE
         latestAcceleration = null
+        lastKnownSpeed = null
+        lastKnownSpeedNanos = null
+        lastKnownSpeedValidUntilNanos = null
+        coarseSpeedWindow.reset()
     }
 
     fun resume() {
@@ -233,6 +419,10 @@ internal class JourneyAccumulator(
 
     fun breakContinuity(reason: SegmentBoundary) {
         if (activeSinceNanos != null && pendingBoundary == null) pendingBoundary = reason
+        lastKnownSpeed = null
+        lastKnownSpeedNanos = null
+        lastKnownSpeedValidUntilNanos = null
+        coarseSpeedWindow.reset()
     }
 
     fun finish(): JourneyMetrics {

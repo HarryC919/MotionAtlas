@@ -347,7 +347,7 @@ class RecordingEngineTest {
             h.advanceTo(1_000)
             h.acquisition.call {
                 h.source.send(sample(100), -1)
-                h.source.send(sample(200).copy(horizontalAccuracyMeters = 40.0), -1)
+                h.source.send(sample(200).copy(horizontalAccuracyMeters = 200.0), -1)
                 h.source.send(sample(200), -1)
                 h.source.send(sample(200), -1)
                 h.source.send(sample(300).copy(latitudeDegrees = 5.0), -1)

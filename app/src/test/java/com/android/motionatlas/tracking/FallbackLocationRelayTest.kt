@@ -109,6 +109,318 @@ class FallbackLocationRelayTest {
         assertFalse(emitted[2].followsProviderLoss)
     }
 
+    @Test
+    fun modeAwareRelayEmitsAcceptableWeakGnssAndDetachesFallback() {
+        var nowMillis = 0L
+        val emitted = mutableListOf<LocationSample>()
+        var attachedGeneration: Long? = null
+        val relay = FallbackLocationRelay(
+            useFallback = true,
+            elapsedRealtimeNanos = { MILLISECONDS.toNanos(nowMillis) },
+            onFix = emitted::add,
+            onAttachFallback = { gen ->
+                attachedGeneration = gen
+                true
+            },
+            onDetachFallback = { attachedGeneration = null },
+            onScheduleCheck = {},
+            onCancelCheck = {},
+            mode = { TransportMode.RAIL },
+        )
+
+        nowMillis = 5_000
+        relay.onFallbackCheck()
+        assertTrue(attachedGeneration != null)
+
+        // Beyond Rail's 150 m GNSS limit stays suppressed while fallback is active.
+        nowMillis = 6_000
+        relay.onPrimaryLocation(gnssSample(6_000, accuracy = 180.0))
+        assertTrue(emitted.isEmpty())
+        assertTrue(attachedGeneration != null)
+
+        // Within Rail's 150 m GNSS limit detaches network fallback and emits the GNSS fix.
+        nowMillis = 7_000
+        relay.onPrimaryLocation(gnssSample(7_000, accuracy = 90.0))
+        assertEquals(null, attachedGeneration)
+        assertEquals(1, emitted.size)
+        assertEquals(90.0, requireNotNull(emitted[0].horizontalAccuracyMeters), 0.0)
+    }
+
+    @Test
+    fun delayedOrOutOfOrderWeakGnssDoesNotDetachActiveNetworkFallback() {
+        var nowMillis = 0L
+        val emitted = mutableListOf<LocationSample>()
+        var attachedGeneration: Long? = null
+        val relay = FallbackLocationRelay(
+            useFallback = true,
+            elapsedRealtimeNanos = { MILLISECONDS.toNanos(nowMillis) },
+            onFix = emitted::add,
+            onAttachFallback = { gen ->
+                attachedGeneration = gen
+                true
+            },
+            onDetachFallback = { attachedGeneration = null },
+            onScheduleCheck = {},
+            onCancelCheck = {},
+            mode = { TransportMode.RAIL },
+        )
+
+        nowMillis = 5_000
+        relay.onFallbackCheck()
+        val activeGen = requireNotNull(attachedGeneration)
+        relay.onFallbackLocation(activeGen, networkSample(5_000, longitude = 0.0, accuracy = 80.0))
+
+        nowMillis = 25_000
+        relay.onFallbackLocation(activeGen, networkSample(25_000, longitude = 0.015, accuracy = 80.0))
+        assertEquals(2, emitted.size)
+
+        // 19-second-delayed Rail GNSS fix (90 m accuracy, t = 6 s) must not detach fallback or emit.
+        relay.onPrimaryLocation(gnssSample(6_000, accuracy = 90.0))
+        assertEquals(activeGen, attachedGeneration)
+        assertEquals(2, emitted.size)
+
+        // Fresh-age (< 5 s) but out-of-order GNSS fix (t = 23 s <= last emitted 25 s) must also stay ignored.
+        relay.onPrimaryLocation(gnssSample(23_000, accuracy = 90.0))
+        assertEquals(activeGen, attachedGeneration)
+        assertEquals(2, emitted.size)
+
+        // Subsequent network callbacks keep flowing uninterrupted.
+        nowMillis = 27_000
+        relay.onFallbackLocation(activeGen, networkSample(27_000, longitude = 0.0165, accuracy = 80.0))
+        assertEquals(3, emitted.size)
+        assertEquals(LocationSourceKind.NETWORK, emitted.last().sourceKind)
+    }
+
+    @Test
+    fun implausibleGnssJumpAndInvalidCoordinatesDoNotDetachActiveNetworkFallback() {
+        var nowMillis = 0L
+        val emitted = mutableListOf<LocationSample>()
+        var attachedGeneration: Long? = null
+        val relay = FallbackLocationRelay(
+            useFallback = true,
+            elapsedRealtimeNanos = { MILLISECONDS.toNanos(nowMillis) },
+            onFix = emitted::add,
+            onAttachFallback = { gen ->
+                attachedGeneration = gen
+                true
+            },
+            onDetachFallback = { attachedGeneration = null },
+            onScheduleCheck = {},
+            onCancelCheck = {},
+            mode = { TransportMode.RAIL },
+        )
+
+        nowMillis = 20_000
+        relay.onFallbackCheck()
+        val activeGen = requireNotNull(attachedGeneration)
+        relay.onFallbackLocation(
+            activeGen,
+            LocationSample(
+                utcTimeMillis = 20_000,
+                elapsedRealtimeNanos = MILLISECONDS.toNanos(20_000),
+                latitudeDegrees = 31.2500,
+                longitudeDegrees = 121.4100,
+                horizontalAccuracyMeters = 80.0,
+                sourceKind = LocationSourceKind.NETWORK,
+            ),
+        )
+        assertEquals(1, emitted.size)
+
+        // 5 km jump in 1 s with ±90 m accuracy must not detach fallback or emit.
+        nowMillis = 21_000
+        relay.onPrimaryLocation(
+            LocationSample(
+                utcTimeMillis = 21_000,
+                elapsedRealtimeNanos = MILLISECONDS.toNanos(21_000),
+                latitudeDegrees = 31.2950,
+                longitudeDegrees = 121.4100,
+                horizontalAccuracyMeters = 90.0,
+                sourceKind = LocationSourceKind.GNSS,
+            ),
+        )
+        assertEquals(activeGen, attachedGeneration)
+        assertEquals(1, emitted.size)
+
+        // Invalid NaN coordinates must also stay suppressed while fallback is active.
+        nowMillis = 21_500
+        relay.onPrimaryLocation(
+            LocationSample(
+                utcTimeMillis = 21_500,
+                elapsedRealtimeNanos = MILLISECONDS.toNanos(21_500),
+                latitudeDegrees = Double.NaN,
+                longitudeDegrees = 121.4100,
+                horizontalAccuracyMeters = 10.0,
+                sourceKind = LocationSourceKind.GNSS,
+            ),
+        )
+        assertEquals(activeGen, attachedGeneration)
+        assertEquals(1, emitted.size)
+
+        // Subsequent network fallback callback keeps flowing normally.
+        nowMillis = 22_000
+        relay.onFallbackLocation(
+            activeGen,
+            LocationSample(
+                utcTimeMillis = 22_000,
+                elapsedRealtimeNanos = MILLISECONDS.toNanos(22_000),
+                latitudeDegrees = 31.2515,
+                longitudeDegrees = 121.4100,
+                horizontalAccuracyMeters = 80.0,
+                sourceKind = LocationSourceKind.NETWORK,
+            ),
+        )
+        assertEquals(2, emitted.size)
+        assertEquals(LocationSourceKind.NETWORK, emitted.last().sourceKind)
+
+        // A genuine, plausible GNSS fix cleanly detaches fallback and takes over.
+        nowMillis = 23_000
+        relay.onPrimaryLocation(
+            LocationSample(
+                utcTimeMillis = 23_000,
+                elapsedRealtimeNanos = MILLISECONDS.toNanos(23_000),
+                latitudeDegrees = 31.2520,
+                longitudeDegrees = 121.4100,
+                horizontalAccuracyMeters = 90.0,
+                sourceKind = LocationSourceKind.GNSS,
+            ),
+        )
+        assertEquals(null, attachedGeneration)
+        assertEquals(3, emitted.size)
+        assertEquals(LocationSourceKind.GNSS, emitted.last().sourceKind)
+    }
+
+    @Test
+    fun inaccurateNetworkFixDoesNotBecomeJumpReferenceForImplausibleGnss() {
+        var nowMillis = 0L
+        val emitted = mutableListOf<LocationSample>()
+        var attachedGeneration: Long? = null
+        val relay = FallbackLocationRelay(
+            useFallback = true,
+            elapsedRealtimeNanos = { MILLISECONDS.toNanos(nowMillis) },
+            onFix = emitted::add,
+            onAttachFallback = { gen ->
+                attachedGeneration = gen
+                true
+            },
+            onDetachFallback = { attachedGeneration = null },
+            onScheduleCheck = {},
+            onCancelCheck = {},
+            mode = { TransportMode.RAIL },
+        )
+
+        nowMillis = 20_000
+        relay.onFallbackCheck()
+        val activeGen = requireNotNull(attachedGeneration)
+        relay.onFallbackLocation(
+            activeGen,
+            LocationSample(
+                utcTimeMillis = 20_000,
+                elapsedRealtimeNanos = MILLISECONDS.toNanos(20_000),
+                latitudeDegrees = 31.2500,
+                longitudeDegrees = 121.4100,
+                horizontalAccuracyMeters = 80.0,
+                sourceKind = LocationSourceKind.NETWORK,
+            ),
+        )
+
+        // Coarse network fix exceeding Rail's 1,000 m limit (e.g. ±5,000 m) must NOT become the
+        // jump-plausibility reference for subsequent GNSS callbacks.
+        nowMillis = 20_500
+        relay.onFallbackLocation(
+            activeGen,
+            LocationSample(
+                utcTimeMillis = 20_500,
+                elapsedRealtimeNanos = MILLISECONDS.toNanos(20_500),
+                latitudeDegrees = 31.2500,
+                longitudeDegrees = 121.4100,
+                horizontalAccuracyMeters = 5_000.0,
+                sourceKind = LocationSourceKind.NETWORK,
+            ),
+        )
+
+        // A 5 km GNSS jump at ±90 m must still be rejected against the valid ±80 m reference fix.
+        nowMillis = 21_000
+        relay.onPrimaryLocation(
+            LocationSample(
+                utcTimeMillis = 21_000,
+                elapsedRealtimeNanos = MILLISECONDS.toNanos(21_000),
+                latitudeDegrees = 31.2950,
+                longitudeDegrees = 121.4100,
+                horizontalAccuracyMeters = 90.0,
+                sourceKind = LocationSourceKind.GNSS,
+            ),
+        )
+        assertEquals(activeGen, attachedGeneration)
+        assertEquals(2, emitted.size)
+
+        // Normal network fallback continues uninterrupted.
+        nowMillis = 22_000
+        relay.onFallbackLocation(
+            activeGen,
+            LocationSample(
+                utcTimeMillis = 22_000,
+                elapsedRealtimeNanos = MILLISECONDS.toNanos(22_000),
+                latitudeDegrees = 31.2515,
+                longitudeDegrees = 121.4100,
+                horizontalAccuracyMeters = 80.0,
+                sourceKind = LocationSourceKind.NETWORK,
+            ),
+        )
+        assertEquals(3, emitted.size)
+        assertEquals(LocationSourceKind.NETWORK, emitted.last().sourceKind)
+    }
+
+    @Test
+    fun strongGnssMustPassTheJumpCheckWhileTheNetworkReferenceIsFresh() {
+        var nowMillis = 0L
+        var attached: Long? = null
+        val trip = JourneyAccumulator(TransportMode.RAIL) { MILLISECONDS.toNanos(nowMillis) }
+        val relay = FallbackLocationRelay(
+            useFallback = true,
+            elapsedRealtimeNanos = { MILLISECONDS.toNanos(nowMillis) },
+            onFix = { assertTrue(trip.record(it) is FixResult.Accepted) },
+            onAttachFallback = {
+                attached = it
+                true
+            },
+            onDetachFallback = { attached = null },
+            onScheduleCheck = {},
+            onCancelCheck = {},
+            mode = { TransportMode.RAIL },
+        )
+        nowMillis = 20_000
+        relay.onFallbackCheck()
+        val generation = requireNotNull(attached)
+        relay.onFallbackLocation(generation, networkSample(nowMillis, 0.0, 80.0))
+        nowMillis = 26_000
+        relay.onPrimaryLocation(gnssSample(nowMillis, 5.0).copy(longitudeDegrees = 5_000.0 / 111_195.0))
+        assertEquals(generation, attached)
+        assertEquals(1L, trip.snapshot().acceptedPoints)
+        nowMillis = 27_000
+        relay.onFallbackLocation(generation, networkSample(nowMillis, 0.001, 80.0))
+        assertEquals(2L, trip.snapshot().acceptedPoints)
+        assertEquals(1, trip.snapshot().segmentCount)
+
+        // A plausible handoff can start a fresh GNSS segment after the five-second gap.
+        nowMillis = 33_000
+        relay.onPrimaryLocation(gnssSample(nowMillis, 5.0).copy(longitudeDegrees = 0.002))
+        assertEquals(null, attached)
+        assertEquals(3L, trip.snapshot().acceptedPoints)
+        assertEquals(2, trip.snapshot().segmentCount)
+
+        // Once the network reference expires, it must no longer block reacquisition.
+        nowMillis = 38_000
+        relay.onFallbackCheck()
+        relay.onFallbackLocation(requireNotNull(attached), networkSample(nowMillis, 0.002, 80.0))
+        nowMillis = 52_999
+        relay.onPrimaryLocation(gnssSample(nowMillis, 5.0).copy(longitudeDegrees = 0.1))
+        assertTrue(attached != null)
+        nowMillis = 53_000
+        relay.onPrimaryLocation(gnssSample(nowMillis, 5.0).copy(longitudeDegrees = 0.1))
+        assertEquals(null, attached)
+        assertEquals(5L, trip.snapshot().acceptedPoints)
+    }
+
     private fun gnssSample(elapsedMillis: Long, accuracy: Double) = LocationSample(
         utcTimeMillis = elapsedMillis,
         elapsedRealtimeNanos = MILLISECONDS.toNanos(elapsedMillis),

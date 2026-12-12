@@ -70,13 +70,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.android.motionatlas.R
 import com.android.motionatlas.data.TrackCoordinate
+import com.android.motionatlas.domain.LivePreviewTracker
 import com.android.motionatlas.domain.LocationSample
 import com.android.motionatlas.domain.LocationSourceKind
 import com.android.motionatlas.domain.MAX_SPEED_METERS_PER_SECOND
+import com.android.motionatlas.domain.PreviewTelemetry
 import com.android.motionatlas.domain.TransportMode
-import com.android.motionatlas.domain.computeLongitudinalAcceleration
+import com.android.motionatlas.domain.isAcceptedWeakGnss
 import com.android.motionatlas.domain.maxAccuracyMetersFor
 import com.android.motionatlas.domain.maxGapNanosFor
+import com.android.motionatlas.domain.resolveLiveTrackSpeed
 import com.android.motionatlas.map.LiveMapPosition
 import com.android.motionatlas.map.LiveRouteMap
 import com.android.motionatlas.map.MapConsent
@@ -98,7 +101,6 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun LiveScreen(
@@ -122,8 +124,7 @@ internal fun LiveScreen(
 ) {
     val unitOverrides by speedUnitPreferences.units.collectAsState()
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtimeNanos()) }
-    var preview by remember(live) { mutableStateOf<LocationSample?>(null) }
-    var previewAcceleration by remember(live) { mutableStateOf<Double?>(null) }
+    var previewTelemetry by remember(live) { mutableStateOf(PreviewTelemetry()) }
     var mapCenterFallback by remember(activity) { mutableStateOf<LocationSample?>(null) }
     var lastLiveMapPosition by remember(activity) { mutableStateOf<LiveMapPosition?>(null) }
     var coldCenterCompleted by remember(activity) { mutableStateOf(false) }
@@ -133,6 +134,14 @@ internal fun LiveScreen(
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         onDeviceChanged()
     }
+
+    val snapshot = state.snapshot
+    val spec = snapshot.journey?.spec?.takeIf { state.occupied }
+    val activeMode = spec?.mode ?: mode
+    val activeSubtype = spec?.subtypeId ?: subtypeId
+    val activeOption = transportOptions.getValue(activeMode).firstOrNull { it.id == activeSubtype }
+        ?: transportOptions.getValue(activeMode).last()
+    val activeUnit = speedUnitPreferences.unitFor(activeMode, activeOption.id, unitOverrides)
 
     val hasLiveCenter = lastLiveMapPosition != null ||
         (state.occupied && (state.snapshot.latestPoint != null || state.snapshot.liveTrail.isNotEmpty()))
@@ -164,36 +173,23 @@ internal fun LiveScreen(
         }
     }
 
-    LaunchedEffect(activity, live) {
+    LaunchedEffect(live, activeMode) {
+        live.setPreviewMode(activeMode)
+    }
+    LaunchedEffect(activity) {
         activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            launch {
-                var previousGood: LocationSample? = null
-                live.previewFix.collect { sample ->
-                    preview = sample
-                    if (sample == null || sample.followsProviderLoss) {
-                        previousGood = null
-                        previewAcceleration = null
-                    } else if (gpsFixHasValidCoordinates(sample) &&
-                        sample.horizontalAccuracyMeters?.let { it in 0.0..maxAccuracyMetersFor(sample.sourceKind) } == true
-                    ) {
-                        val previous = previousGood
-                        previewAcceleration = previous?.let {
-                            computeLongitudinalAcceleration(
-                                previousSpeedMetersPerSecond = it.speedMetersPerSecond,
-                                previousElapsedNanos = it.elapsedRealtimeNanos,
-                                currentSpeedMetersPerSecond = sample.speedMetersPerSecond,
-                                currentElapsedNanos = sample.elapsedRealtimeNanos,
-                            )
-                        }
-                        previousGood = sample
-                    } else {
-                        previewAcceleration = null
-                    }
-                }
-            }
             while (true) {
                 now = SystemClock.elapsedRealtimeNanos()
                 delay(1_000)
+            }
+        }
+    }
+    LaunchedEffect(activity, live, activeMode) {
+        previewTelemetry = PreviewTelemetry()
+        val tracker = LivePreviewTracker(activeMode)
+        activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            live.previewFix.collect { sample ->
+                previewTelemetry = tracker.onSample(sample)
             }
         }
     }
@@ -204,24 +200,39 @@ internal fun LiveScreen(
         }
     }
 
-    val snapshot = state.snapshot
-    val spec = snapshot.journey?.spec?.takeIf { state.occupied }
-    val activeMode = spec?.mode ?: mode
-    val activeSubtype = spec?.subtypeId ?: subtypeId
-    val activeOption = transportOptions.getValue(activeMode).firstOrNull { it.id == activeSubtype }
-        ?: transportOptions.getValue(activeMode).last()
-    val activeUnit = speedUnitPreferences.unitFor(activeMode, activeOption.id, unitOverrides)
     val paused = state.occupied && snapshot.phase == RecordingPhase.PAUSED
     // While idle or paused the engine holds no GPS listener, so the visible preview supplies readings.
     val usePreview = !state.occupied || paused
-    val fix = if (usePreview) preview else snapshot.latestFix
+    val fix = if (usePreview) previewTelemetry.fix else snapshot.latestFix
     val asOf = maxOf(now, SystemClock.elapsedRealtimeNanos())
     val canStart = device.access == LocationAccess.PRECISE && device.providerEnabled
 
     val accepted = snapshot.latestPoint?.takeIf { it.sample.elapsedRealtimeNanos == fix?.elapsedRealtimeNanos }
-    val readingAccepted = usePreview || accepted != null
-    val speed = if (usePreview) fix?.speedMetersPerSecond else accepted?.speed?.metersPerSecond
-    val acceleration = if (usePreview) previewAcceleration else snapshot.latestAccelerationMetersPerSecondSquared
+    val readingAccepted = if (usePreview) previewTelemetry.accepted else accepted != null
+    val displayedTrackSpeed = resolveLiveTrackSpeed(
+        fix = fix,
+        mode = activeMode,
+        accepted = readingAccepted,
+        directSpeed = if (usePreview) previewTelemetry.directSpeed else accepted?.speed,
+        heldSpeed = if (usePreview) previewTelemetry.latestSpeed else snapshot.latestSpeed,
+        heldSpeedElapsedRealtimeNanos = if (usePreview) {
+            previewTelemetry.latestSpeedElapsedRealtimeNanos
+        } else {
+            snapshot.latestSpeedElapsedRealtimeNanos
+        },
+        heldSpeedValidUntilElapsedRealtimeNanos = if (usePreview) {
+            previewTelemetry.latestSpeedValidUntilElapsedRealtimeNanos
+        } else {
+            snapshot.latestSpeedValidUntilElapsedRealtimeNanos
+        },
+        nowElapsedRealtimeNanos = asOf,
+    )
+    val speed = displayedTrackSpeed?.metersPerSecond
+    val acceleration = if (usePreview) {
+        previewTelemetry.accelerationMetersPerSecondSquared
+    } else {
+        snapshot.latestAccelerationMetersPerSecondSquared
+    }
 
     if (viewMode == LiveViewMode.MAP) {
         val liveTrail = remember(state.occupied, snapshot.liveTrail) {
@@ -242,9 +253,11 @@ internal fun LiveScreen(
             lastLivePosition = lastLiveMapPosition,
             mapCenterFallback = mapCenterFallback,
             nowElapsedRealtimeNanos = asOf,
+            mode = activeMode,
         )
+        val fixAllowedForMap = readingAccepted || (usePreview && device.access == LocationAccess.APPROXIMATE)
         val freshLivePosition = currentPosition?.takeIf {
-            (fix != null && gpsFixHasValidCoordinates(fix) && (usePreview || readingAccepted)) ||
+            (fix != null && gpsFixHasValidCoordinates(fix) && fixAllowedForMap) ||
                 (state.occupied && (snapshot.latestPoint != null || liveTrail.isNotEmpty()))
         }
         LaunchedEffect(freshLivePosition) {
@@ -277,7 +290,7 @@ internal fun LiveScreen(
                             ActiveModeBadge(activeMode, activeOption.id, activeOption.label)
                         }
                         SessionStatusBadge(state, Modifier.testTag("live_session_status"), compact = true)
-                        GpsStatusBadge(device, fix, readingAccepted, asOf, Modifier.testTag("live_gps_status"), compact = true)
+                        GpsStatusBadge(device, fix, readingAccepted, asOf, Modifier.testTag("live_gps_status"), compact = true, mode = activeMode)
                     }
                     if (!state.occupied && device.access != LocationAccess.PRECISE) {
                         ContextualActions(
@@ -377,7 +390,7 @@ internal fun LiveScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SessionStatusBadge(state, Modifier.testTag("live_session_status"))
-                GpsStatusBadge(device, fix, readingAccepted, asOf, Modifier.testTag("live_gps_status"))
+                GpsStatusBadge(device, fix, readingAccepted, asOf, Modifier.testTag("live_gps_status"), mode = activeMode)
             }
 
             if (!state.occupied && !canStart) {
@@ -427,6 +440,7 @@ internal fun LiveScreen(
                     device = device,
                     fix = fix,
                     speed = speed,
+                    speedSource = displayedTrackSpeed?.source,
                     acceleration = acceleration,
                     accepted = readingAccepted,
                     now = asOf,
@@ -820,11 +834,11 @@ internal fun resolveLiveMapPosition(
     lastLivePosition: LiveMapPosition?,
     mapCenterFallback: LocationSample?,
     nowElapsedRealtimeNanos: Long,
+    mode: TransportMode = TransportMode.ROAD,
 ): LiveMapPosition? {
     if (deviceAccess == LocationAccess.NONE || !providerEnabled) return null
-    if (fix != null && gpsFixIsFresh(fix, nowElapsedRealtimeNanos) && gpsFixHasValidCoordinates(fix) &&
-        (usePreview || readingAccepted)
-    ) {
+    val fixAllowed = readingAccepted || (usePreview && deviceAccess == LocationAccess.APPROXIMATE)
+    if (fix != null && gpsFixIsFresh(fix, nowElapsedRealtimeNanos, mode) && gpsFixHasValidCoordinates(fix) && fixAllowed) {
         return LiveMapPosition(fix.latitudeDegrees, fix.longitudeDegrees, fix.horizontalAccuracyMeters)
     }
     if (latestRecordedSample != null && gpsFixHasValidCoordinates(latestRecordedSample)) {
@@ -837,7 +851,7 @@ internal fun resolveLiveMapPosition(
     if (lastTrailPoint != null) {
         return LiveMapPosition(lastTrailPoint.latitudeDegrees, lastTrailPoint.longitudeDegrees, null)
     }
-    if (fix != null && gpsFixHasValidCoordinates(fix) && (usePreview || readingAccepted)) {
+    if (fix != null && gpsFixHasValidCoordinates(fix) && fixAllowed) {
         return LiveMapPosition(fix.latitudeDegrees, fix.longitudeDegrees, fix.horizontalAccuracyMeters)
     }
     if (lastLivePosition != null) return lastLivePosition
@@ -846,16 +860,24 @@ internal fun resolveLiveMapPosition(
     }
 }
 
-internal fun gpsFixIsFresh(fix: LocationSample?, now: Long): Boolean =
-    fix != null && now - fix.elapsedRealtimeNanos in 0L until maxGapNanosFor(fix.sourceKind)
+internal fun gpsFixIsFresh(
+    fix: LocationSample?,
+    now: Long,
+    mode: TransportMode = TransportMode.ROAD,
+): Boolean = fix != null &&
+    now - fix.elapsedRealtimeNanos in 0L until maxGapNanosFor(fix.sourceKind, mode, fix.horizontalAccuracyMeters)
 
 internal fun gpsFixHasValidCoordinates(fix: LocationSample?): Boolean =
     fix != null && fix.latitudeDegrees in -90.0..90.0 && fix.longitudeDegrees in -180.0..180.0
 
-internal fun gpsFixIsGood(fix: LocationSample?, now: Long): Boolean {
+internal fun gpsFixIsGood(
+    fix: LocationSample?,
+    now: Long,
+    mode: TransportMode = TransportMode.ROAD,
+): Boolean {
     val accuracy = fix?.horizontalAccuracyMeters
-    return gpsFixIsFresh(fix, now) && gpsFixHasValidCoordinates(fix) &&
-        accuracy != null && accuracy in 0.0..maxAccuracyMetersFor(fix.sourceKind)
+    return gpsFixIsFresh(fix, now, mode) && gpsFixHasValidCoordinates(fix) &&
+        accuracy != null && accuracy in 0.0..maxAccuracyMetersFor(fix.sourceKind, mode)
 }
 
 /** GPS quality as a status badge; Live shows it beside the session badge. */
@@ -867,16 +889,19 @@ internal fun GpsStatusBadge(
     now: Long,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    mode: TransportMode = TransportMode.ROAD,
 ) {
-    val fresh = gpsFixIsFresh(fix, now)
+    val fresh = gpsFixIsFresh(fix, now, mode)
     val accuracy = fix?.horizontalAccuracyMeters
     val validCoordinates = gpsFixHasValidCoordinates(fix)
-    val good = gpsFixIsGood(fix, now)
+    val good = gpsFixIsGood(fix, now, mode)
     val approximateFix = fix?.takeIf {
         device.access == LocationAccess.APPROXIMATE && device.providerEnabled && fresh && validCoordinates
     }
     val networkFallback = device.access == LocationAccess.PRECISE && device.providerEnabled &&
         fix?.sourceKind == LocationSourceKind.NETWORK && good && accepted
+    val weakGnss = device.access == LocationAccess.PRECISE && device.providerEnabled &&
+        fix != null && isAcceptedWeakGnss(fix, mode) && good && accepted
     val message = when (device.access) {
         LocationAccess.NONE -> stringResource(if (compact) R.string.location_compact_permission_missing else R.string.location_permission_missing)
         LocationAccess.APPROXIMATE -> when {
@@ -891,13 +916,14 @@ internal fun GpsStatusBadge(
             !good -> stringResource(if (compact) R.string.location_compact_weak else R.string.location_weak)
             !accepted -> stringResource(if (compact) R.string.location_compact_rejected else R.string.location_rejected)
             networkFallback -> stringResource(if (compact) R.string.location_compact_network else R.string.location_network_fallback, requireNotNull(accuracy))
+            weakGnss -> stringResource(if (compact) R.string.location_compact_weak_accuracy else R.string.location_weak_accuracy, requireNotNull(accuracy))
             else -> stringResource(if (compact) R.string.location_compact_accuracy else R.string.location_accuracy, requireNotNull(accuracy))
         }
     }
     val tone = when {
         device.access == LocationAccess.NONE || !device.providerEnabled -> StatusTone.ERROR
         device.access == LocationAccess.APPROXIMATE || fix == null || !fresh || !good -> StatusTone.WARNING
-        !accepted || networkFallback -> StatusTone.WARNING
+        !accepted || networkFallback || weakGnss -> StatusTone.WARNING
         else -> StatusTone.SUCCESS
     }
     StatusBadge(message, tone, modifier, compact = compact)
@@ -916,8 +942,8 @@ internal fun LiveReadings(
     paused: Boolean = false,
     showGpsStatus: Boolean = true,
 ) {
-    val good = gpsFixIsGood(fix, now)
-    if (showGpsStatus) GpsStatusBadge(device, fix, accepted, now)
+    val good = gpsFixIsGood(fix, now, mode)
+    if (showGpsStatus) GpsStatusBadge(device, fix, accepted, now, mode = mode)
     val availableSpeed = speed?.takeIf {
         device.access == LocationAccess.PRECISE && good && accepted && device.providerEnabled && it in 0.0..MAX_SPEED_METERS_PER_SECOND
     }

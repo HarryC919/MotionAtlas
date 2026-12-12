@@ -5,6 +5,8 @@ import android.location.LocationManager
 import android.os.Process
 import android.os.SystemClock
 import com.android.motionatlas.domain.LocationSample
+import com.android.motionatlas.domain.TransportMode
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +30,7 @@ internal class LiveLocation(private val context: Context, scope: CoroutineScope)
     // Preview leases and recording ownership are changed on Main.
     private var visiblePreview: PreviewRequest? = null
     private var recording = false
+    private val previewMode = AtomicReference(TransportMode.ROAD)
 
     init {
         scope.launch {
@@ -47,6 +50,10 @@ internal class LiveLocation(private val context: Context, scope: CoroutineScope)
                 updatePreview()
             }
         }
+    }
+
+    fun setPreviewMode(mode: TransportMode) {
+        previewMode.set(mode)
     }
 
     fun setRecording(active: Boolean) {
@@ -74,6 +81,7 @@ internal class LiveLocation(private val context: Context, scope: CoroutineScope)
                         provider = request.provider,
                         looper = thread.looper,
                         allowNetworkFallback = request.provider == LocationManager.GPS_PROVIDER,
+                        mode = previewMode::get,
                     ).subscribe { sample ->
                         preview.update { current -> if (current.request === request) current.copy(fix = sample) else current }
                     }
@@ -102,7 +110,7 @@ internal class LiveLocation(private val context: Context, scope: CoroutineScope)
         }
     }
 
-    suspend fun createEngine(store: JourneyStore): RecordingEngine = listenerGate.withLock {
+    suspend fun createEngine(store: JourneyStore, mode: TransportMode = TransportMode.ROAD): RecordingEngine = listenerGate.withLock {
         var acquisition: HandlerAcquisitionThread? = null
         try {
             withContext(Dispatchers.Default) { acquisition = HandlerAcquisitionThread() }
@@ -113,6 +121,7 @@ internal class LiveLocation(private val context: Context, scope: CoroutineScope)
                     provider = LocationManager.GPS_PROVIDER,
                     looper = thread.looper,
                     allowNetworkFallback = true,
+                    mode = { mode },
                 ),
                 store,
                 thread,

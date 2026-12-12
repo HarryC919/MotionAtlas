@@ -34,6 +34,7 @@
     <string name="location_weak">Weak GPS signal</string>
     <string name="location_rejected">GPS reading off track</string>
     <string name="location_accuracy">GPS good · ±%1$.0f m</string>
+    <string name="location_weak_accuracy">Weak GPS · ±%1$.0f m</string>
     <string name="location_network_fallback">Network · ±%1$.0f m</string>
     <string name="location_compact_waiting">Finding GPS…</string>
     <string name="location_compact_stale">GPS stale</string>
@@ -41,6 +42,7 @@
     <string name="location_compact_rejected">GPS off track</string>
     <string name="location_compact_unavailable">GPS off</string>
     <string name="location_compact_accuracy">GPS ±%1$.0f m</string>
+    <string name="location_compact_weak_accuracy">Weak ±%1$.0f m</string>
     <string name="location_compact_network">Net ±%1$.0f m</string>
     <string name="location_compact_permission_missing">No location</string>
     <string name="location_compact_approximate">Approximate</string>
@@ -67,6 +69,7 @@
     <string name="location_coordinate_value">%1$s° %2$s</string>
     <string name="location_current_pace_label">Current pace</string>
     <string name="location_speed_label">Speed</string>
+    <string name="location_speed_estimated_hint">Estimated from movement</string>
     <string name="location_altitude_datum_wgs84">WGS84 ellipsoid</string>
     <string name="location_altitude_datum_msl">Mean sea level</string>
     <string name="location_altitude_info">About GPS altitude</string>

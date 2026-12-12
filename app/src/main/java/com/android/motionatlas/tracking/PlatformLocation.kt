@@ -21,7 +21,11 @@ import com.android.motionatlas.domain.AltitudeDatum
 import com.android.motionatlas.domain.FIX_GAP_NANOS
 import com.android.motionatlas.domain.LocationSample
 import com.android.motionatlas.domain.LocationSourceKind
-import com.android.motionatlas.domain.MAX_HORIZONTAL_ACCURACY_METERS
+import com.android.motionatlas.domain.MAX_SPEED_METERS_PER_SECOND
+import com.android.motionatlas.domain.TransportMode
+import com.android.motionatlas.domain.greatCircleDistanceMeters
+import com.android.motionatlas.domain.maxAccuracyMetersFor
+import com.android.motionatlas.domain.maxGapNanosFor
 
 internal enum class LocationAccess(val previewProvider: String?) {
     NONE(null),
@@ -141,9 +145,11 @@ internal class FallbackLocationRelay(
     private val onDetachFallback: () -> Unit,
     private val onScheduleCheck: (delayMillis: Long) -> Unit,
     private val onCancelCheck: () -> Unit,
+    private val mode: () -> TransportMode = { TransportMode.ROAD },
 ) {
     private var closed = false
     private var lastGoodGnssNanos = Long.MIN_VALUE
+    private var lastEmittedFix: LocationSample? = null
     private var fallbackGeneration = 0L
     private var activeFallbackGeneration: Long? = null
     private var providerLost = false
@@ -157,13 +163,15 @@ internal class FallbackLocationRelay(
     fun onPrimaryLocation(sample: LocationSample) {
         if (closed) return
         if (useFallback) {
-            val isGoodGnss = sample.horizontalAccuracyMeters != null &&
-                sample.horizontalAccuracyMeters in 0.0..MAX_HORIZONTAL_ACCURACY_METERS
-            if (isGoodGnss) {
-                lastGoodGnssNanos = elapsedRealtimeNanos()
+            val now = elapsedRealtimeNanos()
+            val currentMode = mode()
+            if (isPlausiblePrimaryGnss(sample, now, currentMode)) {
+                val fixAgeNanos = now - sample.elapsedRealtimeNanos
+                lastGoodGnssNanos = sample.elapsedRealtimeNanos
                 detachFallback()
                 onCancelCheck()
-                onScheduleCheck(GNSS_FALLBACK_DELAY_MILLIS)
+                val remainingMillis = ((FIX_GAP_NANOS - fixAgeNanos) / 1_000_000L).coerceAtLeast(250L)
+                onScheduleCheck(remainingMillis)
                 emit(sample)
             } else if (activeFallbackGeneration == null) {
                 emit(sample)
@@ -225,13 +233,68 @@ internal class FallbackLocationRelay(
     }
 
     private fun emit(sample: LocationSample) {
+        val hadProviderLoss = providerLost
         val emitted = if (providerLost && !sample.followsProviderLoss) {
             sample.copy(followsProviderLoss = true)
         } else {
             sample
         }
         providerLost = false
+        val now = elapsedRealtimeNanos()
+        if (shouldUpdateReferenceFix(emitted, now, mode(), hadProviderLoss)) {
+            lastEmittedFix = emitted
+        }
         onFix(emitted)
+    }
+
+    private fun isPlausiblePrimaryGnss(sample: LocationSample, now: Long, currentMode: TransportMode): Boolean {
+        if (sample.latitudeDegrees !in -90.0..90.0 || sample.longitudeDegrees !in -180.0..180.0) return false
+        val maxAccuracy = maxAccuracyMetersFor(LocationSourceKind.GNSS, currentMode)
+        val accuracy = sample.horizontalAccuracyMeters?.takeIf { it.isFinite() && it in 0.0..maxAccuracy } ?: return false
+        val fixAgeNanos = now - sample.elapsedRealtimeNanos
+        if (fixAgeNanos !in 0L until FIX_GAP_NANOS) return false
+        val previous = lastEmittedFix ?: return true
+        if (sample.elapsedRealtimeNanos <= previous.elapsedRealtimeNanos) return false
+        return isDisplacementPlausible(previous, sample, accuracy, currentMode, providerLost || sample.followsProviderLoss)
+    }
+
+    private fun shouldUpdateReferenceFix(
+        sample: LocationSample,
+        now: Long,
+        currentMode: TransportMode,
+        broken: Boolean,
+    ): Boolean {
+        if (sample.latitudeDegrees !in -90.0..90.0 || sample.longitudeDegrees !in -180.0..180.0) return false
+        val maxAccuracy = maxAccuracyMetersFor(sample.sourceKind, currentMode)
+        val accuracy = sample.horizontalAccuracyMeters?.takeIf { it.isFinite() && it in 0.0..maxAccuracy } ?: return false
+        if (sample.elapsedRealtimeNanos > now) return false
+        val previous = lastEmittedFix ?: return true
+        if (sample.elapsedRealtimeNanos <= previous.elapsedRealtimeNanos) return false
+        return isDisplacementPlausible(previous, sample, accuracy, currentMode, broken || sample.followsProviderLoss)
+    }
+
+    private fun isDisplacementPlausible(
+        previous: LocationSample,
+        current: LocationSample,
+        currentAccuracy: Double,
+        currentMode: TransportMode,
+        broken: Boolean,
+    ): Boolean {
+        if (broken) return true
+        val deltaNanos = current.elapsedRealtimeNanos - previous.elapsedRealtimeNanos
+        val previousAccuracy = checkNotNull(previous.horizontalAccuracyMeters)
+        // A strong GNSS fix can start a new segment after 5 s. It must still agree with
+        // a fresh network reference before the relay can retire the fallback listener.
+        val referenceLifetime = maxGapNanosFor(previous.sourceKind, currentMode, previousAccuracy)
+        if (deltaNanos >= referenceLifetime) return true
+        val seconds = deltaNanos / 1_000_000_000.0
+        val distance = greatCircleDistanceMeters(
+            previous.latitudeDegrees,
+            previous.longitudeDegrees,
+            current.latitudeDegrees,
+            current.longitudeDegrees,
+        )
+        return distance <= MAX_SPEED_METERS_PER_SECOND * seconds + previousAccuracy + currentAccuracy
     }
 
     private fun detachFallback() {
@@ -246,6 +309,7 @@ internal class PlatformLocationSource(
     private val provider: String,
     private val looper: Looper,
     private val allowNetworkFallback: Boolean = false,
+    private val mode: () -> TransportMode = { TransportMode.ROAD },
 ) : LocationSource {
     @SuppressLint("MissingPermission")
     override fun subscribe(onFix: (LocationSample) -> Unit): AutoCloseable {
@@ -316,6 +380,7 @@ internal class PlatformLocationSource(
                 else handler.postDelayed(fallbackCheck, delayMillis)
             },
             onCancelCheck = { handler.removeCallbacks(fallbackCheck) },
+            mode = mode,
         )
 
         val primarySourceKind = if (provider == LocationManager.GPS_PROVIDER) {

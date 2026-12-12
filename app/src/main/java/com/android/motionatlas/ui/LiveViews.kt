@@ -53,6 +53,7 @@ import com.android.motionatlas.R
 import com.android.motionatlas.domain.AltitudeDatum
 import com.android.motionatlas.domain.LocationSample
 import com.android.motionatlas.domain.MAX_SPEED_METERS_PER_SECOND
+import com.android.motionatlas.domain.SpeedSource
 import com.android.motionatlas.domain.TransportMode
 import com.android.motionatlas.tracking.LiveRecordingState
 import com.android.motionatlas.tracking.LocationAccess
@@ -155,8 +156,9 @@ internal fun LiveDataDashboard(
     now: Long,
     unit: SpeedUnit,
     paused: Boolean = false,
+    speedSource: SpeedSource? = null,
 ) {
-    val good = gpsFixIsGood(fix, now)
+    val good = gpsFixIsGood(fix, now, mode)
     val readingsAvailable = device.access == LocationAccess.PRECISE && device.providerEnabled && good && accepted
     val availableSpeed = speed?.takeIf { readingsAvailable && it in 0.0..MAX_SPEED_METERS_PER_SECOND }
     val unavailable = stringResource(R.string.location_value_unavailable)
@@ -208,6 +210,14 @@ internal fun LiveDataDashboard(
                     text = "${stringResource(R.string.location_current_pace_label)}: $pace",
                     modifier = Modifier.testTag("live_data_pace_value"),
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (availableSpeed != null && speedSource == SpeedSource.DERIVED) {
+                Text(
+                    text = stringResource(R.string.location_speed_estimated_hint),
+                    modifier = Modifier.testTag("live_data_speed_estimated"),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -445,7 +455,7 @@ internal fun LiveMapTelemetryCard(
     unit: SpeedUnit,
     modifier: Modifier = Modifier,
 ) {
-    val good = gpsFixIsGood(fix, now)
+    val good = gpsFixIsGood(fix, now, mode)
     val readingsAvailable = device.access == LocationAccess.PRECISE && device.providerEnabled && good && accepted
     val availableSpeed = speed?.takeIf { readingsAvailable && it in 0.0..MAX_SPEED_METERS_PER_SECOND }
     val altitude = fix?.altitude?.meters?.takeIf { readingsAvailable && it.isFinite() }
