@@ -2,7 +2,7 @@
 
 MotionAtlas is a native Android app for recording road, rail, air and water journeys. Track speed and distance in real time, revisit routes and explore your travel history on your device. No account is required.
 
-[Download APK](https://github.com/HarryC919/MotionAtlas/releases) · [Privacy notice](PRIVACY.md) · [Contact](#contact)
+[Download APK](https://github.com/HarryC919/MotionAtlas/releases) · [Changelog](CHANGELOG.md) · [Roadmap](#roadmap) · [Privacy notice](PRIVACY.md) · [Contact](#contact)
 
 ## Install on Android
 
@@ -18,6 +18,25 @@ On an ARM device running Android 10 or later, open [GitHub Releases](https://git
 - **Statistics** shows travel highlights, passport stamps, personal records and a calendar. Select a record or a day to revisit a journey.
 
 Journey history stays in app-private storage. Android may use an online service to look up start and end places even when AMap is off. See the [privacy notice](PRIVACY.md) for location use, map requests, exports and deletion.
+
+## Roadmap
+
+### Planned for v1.1.0
+
+- [ ] Create a shareable poster from the current **Statistics** view, using the selected travel mode and date range.
+- [ ] Preview the poster and save it to the device.
+- [ ] Share the image with compatible apps through the Android Sharesheet.
+
+### Future possibilities
+
+These ideas have no scheduled release date.
+
+- [ ] Attach photos to journey notes.
+- [ ] Generate monthly and yearly travel summaries.
+- [ ] Import journeys from GPX files.
+- [ ] Back up and restore journey history.
+- [ ] Offer the interface in more languages.
+- [ ] Bring MotionAtlas to iOS.
 
 ## Prerequisites
 
@@ -79,6 +98,20 @@ The project builds with route-only display when the SDK ZIP or key is absent. Bu
 ## Contact
 
 For bug reports and feature requests, [open a GitHub issue](https://github.com/HarryC919/MotionAtlas/issues/new). For direct questions or privacy concerns, [email the maintainer](mailto:henghao2004@outlook.com). Keep coordinates, route files and identifying screenshots out of public issues.
+
+## Release versioning
+
+MotionAtlas uses three numbers in its Android `versionName`. Each example starts from `1.2.3`.
+
+| Change | When to use it | Next version |
+| --- | --- | --- |
+| Major | Refactoring, changes to the underlying architecture or core engine, or a major UI redesign | `2.0.0` |
+| Minor | New or enhanced features and small UI changes | `1.3.0` |
+| Patch | Bug fixes | `1.2.4` |
+
+For a release with several changes, use the highest applicable level and reset all numbers to its right to zero. Documentation-only changes leave both `versionName` and `versionCode` unchanged.
+
+For each release, increment `versionCode` by one in [the app build file](app/build.gradle.kts), update the [changelog](CHANGELOG.md) and tag the release commit as `vMAJOR.MINOR.PATCH`. Use the same tag for the GitHub release and name the signed APK `MotionAtlas-vMAJOR.MINOR.PATCH.apk`.
 
 ## Version control
 
