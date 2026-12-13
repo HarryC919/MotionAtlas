@@ -1,15 +1,15 @@
 # MotionAtlas · Statistics
 
-**Implemented design · 12 December 2026**
+**Implemented design · 13 December 2026**
 
-The selected scope includes dynamic illustrations, Your Highlights, Travel Passport, Personal Records and Travel Calendar. This document extends the [original Statistics design](UI-design.md#statistics) to allow the calendar and new summaries. See [ADR 0009](adr/0009-personal-statistics.md) for the data and navigation decisions. The wireframe uses illustrative precision. The Android screen follows the shared measurement formatters.
+The selected scope includes dynamic illustrations, Your Highlights, Travel Passport, Personal Records, Travel Calendar and poster sharing. This document extends the [original Statistics design](UI-design.md#statistics) to allow the calendar and new summaries. See [ADR 0009](adr/0009-personal-statistics.md) for the data and navigation decisions. The wireframe uses illustrative precision. The Android screen follows the shared measurement formatters.
 
 ## Page layout
 
-Keep the Statistics title, Settings action, shared filters and five-slot recording dock. Use one scrolling column. Put the distance and a personal observation on the first screen. Keep the remaining sections in this order so the user can move from a summary to a specific journey.
+Keep the Statistics title, Share and Settings actions, shared filters and five-slot recording dock. Use one scrolling column. Put the distance and a personal observation on the first screen. Keep the remaining sections in this order so the user can move from a summary to a specific journey.
 
 ```text
-Statistics                                      ⚙
+Statistics                              Share   ⚙
 [ All modes          ▾ ]  [ All dates          ▾ ]
 
 ┌───────────────────────────────────────────────┐
@@ -117,6 +117,16 @@ Use a seven-column month grid with localized weekday order and previous/next mon
 - Initially select the latest active day in the displayed month. Tapping a day updates the summary beneath the grid. Show the date, exact count and measured distance. An empty day shows zero journeys and zero distance without a detail link. A month with no entries selects the latest eligible date and keeps its navigation controls.
 - Tap a populated summary to open a sheet listing the matching journeys with time, mode and distance. Selecting a journey opens detail. Back returns to the same day and list. Keep the global filters unchanged.
 - Limit browsing to the earliest eligible month through the current month. On filter changes, reset to the latest matching date. Preserve the visible month and valid selection across recreation.
+
+## 6. Statistics Poster Sharing
+
+Add a **Share statistics** icon button to the Statistics top app bar immediately to the left of **Settings** (disabled while statistics are loading or failed to load). See [ADR 0010](adr/0010-statistics-poster-sharing.md) for the rendering, privacy and sharing architecture.
+
+- Tapping **Share statistics** freezes an immutable, privacy-sanitized snapshot of the active Statistics view (current mode and date-range filters, appearance theme, distance and per-subtype speed units, totals, highlights, passport status, records, mode breakdown and visible calendar month).
+- The **Share statistics** preview subpage renders a dedicated **1080 px** wide vertical PNG poster off the main thread rather than capturing the screen. It strips status bars, navigation bars, filter dropdowns, chevrons and tap targets, and adds a top MotionAtlas brand header, active filter pills, static `JourneyScene` artwork and a bottom **Recorded with MotionAtlas** footer.
+- **Include Travel Calendar** is off by default. If the selected month has not loaded, the preview fetches it once in the background. With the calendar enabled, Save Image and Share stay disabled until the month loads and the updated poster is ready. After a failed read, turn the calendar off to export without it or turn it back on to retry.
+- **Save Image** writes the PNG to `Pictures/MotionAtlas` via MediaStore without extra storage permissions. **Share** writes a temporary PNG to `cache/shared_posters/` and opens the Android Sharesheet via `FileProvider` with temporary read permission for any image-capable app. **Cancel** or Back returns to Statistics with filters intact.
+- The poster omits exact coordinates, route maps, start/end places, custom journey names, notes and EXIF/GPS metadata.
 
 ## States and implementation boundaries
 

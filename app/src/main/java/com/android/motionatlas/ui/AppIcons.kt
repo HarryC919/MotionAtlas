@@ -172,6 +172,22 @@ internal object AppIcons {
             outlinePath { moveTo(4f, 15f); lineTo(9f, 15f); lineTo(9f, 20f) }
         }
     }
+    val share by lazy(LazyThreadSafetyMode.NONE) {
+        outlinedIcon("Share") {
+            outlinePath { oval(Rect(15f, 3f, 20f, 8f)) }
+            outlinePath { oval(Rect(4f, 9.5f, 9f, 14.5f)) }
+            outlinePath { oval(Rect(15f, 16f, 20f, 21f)) }
+            outlinePath { moveTo(8.7f, 10.8f); lineTo(15.3f, 6.7f) }
+            outlinePath { moveTo(8.7f, 13.2f); lineTo(15.3f, 17.3f) }
+        }
+    }
+    val download by lazy(LazyThreadSafetyMode.NONE) {
+        outlinedIcon("Save") {
+            outlinePath { moveTo(12f, 4f); lineTo(12f, 15f) }
+            outlinePath { moveTo(7.5f, 10.5f); lineTo(12f, 15f); lineTo(16.5f, 10.5f) }
+            outlinePath { moveTo(4f, 19f); lineTo(20f, 19f) }
+        }
+    }
 }
 
 private fun outlinedIcon(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =

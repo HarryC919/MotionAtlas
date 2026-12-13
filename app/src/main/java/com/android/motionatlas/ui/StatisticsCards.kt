@@ -31,9 +31,118 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+internal data class StatisticsSummaryTotals(
+    val measuredDistanceMeters: Double?,
+    val journeyCount: Long,
+    val incompleteCount: Long,
+    val recordedDurationNanos: Long,
+    val longestDistanceMeters: Double?,
+)
+
+internal fun summarizeStatisticsTotals(totals: List<JourneyModeTotals>): StatisticsSummaryTotals {
+    val available = totals.mapNotNull { it.measuredDistanceMeters }
+    // Empty history has a zero total. Existing journeys may have no usable measurement.
+    val measured = if (totals.isEmpty() || available.isNotEmpty()) available.sum() else null
+    val journeys = totals.sumOf { it.journeyCount }
+    val incomplete = totals.sumOf { it.incompleteCount }
+    val time = totals.sumOf { it.recordedDurationNanos }
+    val longest = if (totals.isEmpty()) 0.0 else totals.mapNotNull { it.longestDistanceMeters }.maxOrNull()
+    return StatisticsSummaryTotals(
+        measuredDistanceMeters = measured,
+        journeyCount = journeys,
+        incompleteCount = incomplete,
+        recordedDurationNanos = time,
+        longestDistanceMeters = longest,
+    )
+}
+
+internal fun orderedModeTotals(totals: List<JourneyModeTotals>): List<JourneyModeTotals> =
+    totals.sortedBy { row ->
+        TransportMode.entries.indexOfFirst { it.id == row.modeId }.let { if (it < 0) Int.MAX_VALUE else it }
+    }
+
+internal fun displayModeTotals(totals: List<JourneyModeTotals>): List<JourneyModeTotals> =
+    orderedModeTotals(totals).ifEmpty {
+        TransportMode.entries.map { JourneyModeTotals(it.id, 0, 0.0, 0) }
+    }
+
 internal fun distanceLeader(rows: List<JourneyModeTotals>): JourneyModeTotals? {
     val max = rows.mapNotNull { it.measuredDistanceMeters }.maxOrNull() ?: return null
     return rows.singleOrNull { max > 0 && it.measuredDistanceMeters == max }
+}
+
+internal sealed interface HighlightSummary {
+    data class Split(
+        val mostModeId: String,
+        val mostCount: Long,
+        val farModeId: String,
+        val farDistanceMeters: Double,
+        val totalDistanceMeters: Double,
+    ) : HighlightSummary
+
+    data class Leader(
+        val modeId: String,
+        val modeCount: Long,
+        val totalCount: Long,
+        val modeDistanceMeters: Double,
+    ) : HighlightSummary
+
+    data class SingleMode(
+        val modeId: String,
+        val longestDistanceMeters: Double,
+        val totalDistanceMeters: Double,
+    ) : HighlightSummary
+
+    data class FirstJourney(val modeId: String) : HighlightSummary
+}
+
+internal fun resolveHighlight(data: StatisticsSnapshot): HighlightSummary? {
+    val rows = data.totals
+    if (rows.isEmpty()) return null
+    val count = rows.sumOf { it.journeyCount }
+    val maxCount = rows.maxOf { it.journeyCount }
+    val most = rows.singleOrNull { it.journeyCount == maxCount }
+    val far = distanceLeader(rows)?.takeIf { rows.all { row -> row.measuredDistanceMeters != null } }
+    val total = rows.sumOf { it.measuredDistanceMeters ?: 0.0 }
+    val single = rows.singleOrNull()
+    return when {
+        rows.size > 1 && most != null && far != null && most != far -> HighlightSummary.Split(
+            mostModeId = most.modeId,
+            mostCount = most.journeyCount,
+            farModeId = far.modeId,
+            farDistanceMeters = requireNotNull(far.measuredDistanceMeters),
+            totalDistanceMeters = total,
+        )
+        rows.size > 1 && most != null && far == most -> HighlightSummary.Leader(
+            modeId = most.modeId,
+            modeCount = most.journeyCount,
+            totalCount = count,
+            modeDistanceMeters = requireNotNull(most.measuredDistanceMeters),
+        )
+        single != null && count > 1 && total > 0 && single.longestDistanceMeters != null -> HighlightSummary.SingleMode(
+            modeId = single.modeId,
+            longestDistanceMeters = single.longestDistanceMeters,
+            totalDistanceMeters = total,
+        )
+        single != null && count == 1L && data.stamps.find { it.modeId == single.modeId }?.firstId == data.duration?.id ->
+            HighlightSummary.FirstJourney(single.modeId)
+        else -> null
+    }
+}
+
+internal fun resolveTopSpeedValue(
+    fastest: JourneyEntity?,
+    empty: Boolean,
+    selectedMode: TransportMode?,
+    preferences: SpeedUnitPreferences,
+    overrides: Map<String, SpeedUnit>,
+): Pair<Double, SpeedUnit>? = if (empty) {
+    0.0 to (selectedMode?.let(::defaultSpeedUnit) ?: SpeedUnit.KMH)
+} else {
+    fastest?.maxSpeedMetersPerSecond?.let { value ->
+        val mode = transportModeOf(fastest.modeId)
+        value to (mode?.let { preferences.unitFor(it, fastest.subtypeId, overrides) } ?: SpeedUnit.KMH)
+    }
 }
 
 @Composable
@@ -41,31 +150,36 @@ private fun modeName(id: String) = transportModeOf(id)?.let { stringResource(it.
 
 @Composable
 internal fun Highlights(data: StatisticsSnapshot, unit: DistanceUnit) {
-    val rows = data.totals
-    val count = rows.sumOf { it.journeyCount }
-    val most = rows.singleOrNull { it.journeyCount == rows.maxOf { row -> row.journeyCount } }
-    val far = distanceLeader(rows)?.takeIf { rows.all { row -> row.measuredDistanceMeters != null } }
-    val total = rows.sumOf { it.measuredDistanceMeters ?: 0.0 }
-    val single = rows.singleOrNull()
-    val text = when {
-        rows.size > 1 && most != null && far != null && most != far -> stringResource(
-            R.string.stats_split, modeName(most.modeId), journeyCount(most.journeyCount), modeName(far.modeId),
-            statisticsDistance(far.measuredDistanceMeters, unit), distanceText(total, unit),
+    val text = when (val highlight = resolveHighlight(data)) {
+        is HighlightSummary.Split -> stringResource(
+            R.string.stats_split,
+            modeName(highlight.mostModeId),
+            journeyCount(highlight.mostCount),
+            modeName(highlight.farModeId),
+            distanceText(highlight.farDistanceMeters, unit),
+            distanceText(highlight.totalDistanceMeters, unit),
         )
-        rows.size > 1 && most != null && far == most -> stringResource(
-            R.string.stats_leader, modeName(most.modeId), most.journeyCount, journeyCount(count),
-            statisticsDistance(most.measuredDistanceMeters, unit),
+        is HighlightSummary.Leader -> stringResource(
+            R.string.stats_leader,
+            modeName(highlight.modeId),
+            highlight.modeCount,
+            journeyCount(highlight.totalCount),
+            distanceText(highlight.modeDistanceMeters, unit),
         )
-        single != null && count > 1 && total > 0 && single.longestDistanceMeters != null -> stringResource(
-            R.string.stats_single, modeName(single.modeId).lowercase(),
-            distanceText(single.longestDistanceMeters, unit), distanceText(total, unit),
+        is HighlightSummary.SingleMode -> stringResource(
+            R.string.stats_single,
+            modeName(highlight.modeId).lowercase(),
+            distanceText(highlight.longestDistanceMeters, unit),
+            distanceText(highlight.totalDistanceMeters, unit),
         )
-        single != null && count == 1L && data.stamps.find { it.modeId == single.modeId }?.firstId == data.duration?.id ->
-            stringResource(R.string.stats_first, modeName(single.modeId).lowercase())
-        else -> return
+        is HighlightSummary.FirstJourney -> stringResource(
+            R.string.stats_first,
+            modeName(highlight.modeId).lowercase(),
+        )
+        null -> return
     }
     val dark = LocalDarkTheme.current
-    val names = rows.associate { modeName(it.modeId) to routeColor(it.modeId, dark) }
+    val names = data.totals.associate { modeName(it.modeId) to routeColor(it.modeId, dark) }
     Column {
         SectionHeader(stringResource(R.string.stats_highlights))
         Text(buildAnnotatedString {
@@ -185,12 +299,8 @@ internal fun PersonalRecords(
                     if (empty) distanceText(0.0, unit) else data.longest?.measuredDistanceMeters?.let { distanceText(it, unit) }, open)
                 HorizontalDivider()
                 val fastest = data.fastest
-                val speed = if (empty) {
-                    speedLabel(0.0, selectedMode?.let(::defaultSpeedUnit) ?: SpeedUnit.KMH)
-                } else fastest?.maxSpeedMetersPerSecond?.let { value ->
-                    val mode = transportModeOf(fastest.modeId)
-                    speedLabel(value, mode?.let { preferences.unitFor(it, fastest.subtypeId, overrides) } ?: SpeedUnit.KMH)
-                }
+                val speed = resolveTopSpeedValue(fastest, empty, selectedMode, preferences, overrides)
+                    ?.let { (value, speedUnit) -> speedLabel(value, speedUnit) }
                 Record(AppIcons.live, stringResource(R.string.recording_top_speed_label), fastest, speed, open)
                 HorizontalDivider()
                 Record(AppIcons.journeys, stringResource(R.string.stats_duration), data.duration,

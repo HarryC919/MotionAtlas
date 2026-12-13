@@ -6,7 +6,7 @@ MotionAtlas is a native Android app for recording road, rail, air and water jour
 
 ## Install on Android
 
-On an ARM device running Android 10 or later, open [GitHub Releases](https://github.com/HarryC919/MotionAtlas/releases) and download the signed APK under **Assets**. For version 1.0.0, choose `MotionAtlas-v1.0.0.apk`. Open the file on your device and follow the Android installation prompts.
+On an ARM device running Android 10 or later, open [GitHub Releases](https://github.com/HarryC919/MotionAtlas/releases) and download the signed APK under **Assets**. Choose the file named `MotionAtlas-v<version>.apk` for the release you want. Open the file on your device and follow the Android installation prompts.
 
 **Switching from a Debug build?** The signed release uses a different certificate. Export any journeys you want to keep before uninstalling the Debug build. Uninstalling removes local history, and MotionAtlas cannot import exported tracks back into the app.
 
@@ -19,15 +19,13 @@ On an ARM device running Android 10 or later, open [GitHub Releases](https://git
 
 Journey history stays in app-private storage. Android may use an online service to look up start and end places even when AMap is off. See the [privacy notice](PRIVACY.md) for location use, map requests, exports and deletion.
 
+### Share a statistics poster (v1.1.0)
+
+Choose a travel mode and date range in **Statistics**, then tap **Share statistics** beside Settings. Review the poster before exporting it. Travel Passport shows lifetime stamps even when filters are active. **Include Travel Calendar** is off by default because the dots reveal which days you travelled.
+
+Choose **Save Image** to keep a PNG in `Pictures/MotionAtlas` or **Share** to select a compatible app in the Android Sharesheet. The [poster privacy notice](PRIVACY.md#sharing-a-statistics-poster) explains what the image includes.
+
 ## Roadmap
-
-### Planned for v1.1.0
-
-- [ ] Create a shareable poster from the current **Statistics** view, using the selected travel mode and date range.
-- [ ] Preview the poster and save it to the device.
-- [ ] Share the image with compatible apps through the Android Sharesheet.
-
-### Future possibilities
 
 These ideas have no scheduled release date.
 

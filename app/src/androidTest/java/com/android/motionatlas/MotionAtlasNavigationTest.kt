@@ -5,9 +5,13 @@ import android.util.Log
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -87,6 +91,43 @@ class MotionAtlasNavigationTest {
         compose.onNodeWithTag("tab_statistics").assertIsSelected()
         compose.onNodeWithTag("filter_mode").assertIsDisplayed().assertTextEquals("Water")
         compose.onNodeWithTag("filter_period").assertIsDisplayed().assertTextEquals("Past 30 days")
+    }
+
+    @Test
+    fun statisticsShareButtonOpensPreviewSurvivesRecreationAndReturns() {
+        compose.onNodeWithTag("tab_statistics").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithTag("statistics_share_button")
+                .fetchSemanticsNodes(atLeastOneRootRequired = false)
+                .any { !it.config.contains(SemanticsProperties.Disabled) }
+        }
+        val shareNode = compose.onNodeWithTag("statistics_share_button").assertIsDisplayed().assertIsEnabled()
+        val settingsNode = compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
+        val shareBounds = shareNode.getUnclippedBoundsInRoot()
+        val settingsBounds = settingsNode.getUnclippedBoundsInRoot()
+        org.junit.Assert.assertTrue(
+            "Share button must sit to the left of Settings",
+            shareBounds.right <= settingsBounds.left,
+        )
+
+        shareNode.performClick()
+        compose.onNodeWithText("Share statistics").assertIsDisplayed()
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithTag("poster_preview_image").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("poster_preview_image").assertIsDisplayed()
+        compose.onNodeWithTag("poster_calendar_toggle").assertIsOff()
+        compose.onNodeWithTag("poster_save_button").assertIsDisplayed()
+        compose.onNodeWithTag("poster_share_button").assertIsDisplayed()
+
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Share statistics").assertIsDisplayed()
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithTag("poster_preview_image").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        compose.onNodeWithTag("poster_cancel_button").performClick()
+        compose.onNodeWithTag("tab_statistics").assertIsSelected()
     }
 
     @Test

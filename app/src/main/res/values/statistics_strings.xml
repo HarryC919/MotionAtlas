@@ -24,4 +24,24 @@
     <string name="stats_earlier">Earlier</string>
     <string name="stats_later">Later</string>
     <string name="stats_day_label">%1$s · %2$s</string>
+    <string name="poster_share_action">Share statistics</string>
+    <string name="poster_preview_title">Share statistics</string>
+    <string name="poster_subtitle">Travel Statistics</string>
+    <string name="poster_period_with_dates">%1$s · %2$s</string>
+    <string name="poster_footer_brand">Recorded with MotionAtlas</string>
+    <string name="poster_include_calendar">Include Travel Calendar</string>
+    <string name="poster_include_calendar_summary">Show monthly activity dots on the poster</string>
+    <string name="poster_save_image">Save Image</string>
+    <string name="poster_saving_image">Saving…</string>
+    <string name="poster_share">Share</string>
+    <string name="poster_preparing_share">Preparing…</string>
+    <string name="poster_generating">Generating poster…</string>
+    <string name="poster_generate_failed">Poster could not be generated.</string>
+    <string name="poster_calendar_load_failed">Travel Calendar could not load. Turn it off to continue, or off and on to retry.</string>
+    <string name="poster_saved_to_gallery">Saved to Photos.</string>
+    <string name="poster_save_failed">Image could not be saved. Try again.</string>
+    <string name="poster_share_failed">Poster could not be shared. Try again.</string>
+    <string name="poster_share_subject">MotionAtlas Travel Statistics</string>
+    <string name="poster_share_chooser_title">Share statistics poster</string>
+    <string name="poster_preview_description">Preview of your MotionAtlas statistics poster</string>
 </resources>

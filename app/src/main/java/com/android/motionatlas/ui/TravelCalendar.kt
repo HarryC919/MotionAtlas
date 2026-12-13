@@ -47,6 +47,22 @@ internal fun monthRanges(month: YearMonth, zone: ZoneId, window: JourneyWindow, 
     }
 }
 
+internal data class CalendarMonthBounds(
+    val today: LocalDate,
+    val first: YearMonth,
+    val last: YearMonth,
+    val defaultMonth: YearMonth,
+)
+
+internal fun resolveCalendarMonthBounds(span: com.android.motionatlas.data.JourneySpan, nowUtcMillis: Long, zone: ZoneId): CalendarMonthBounds {
+    fun local(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    val today = local(nowUtcMillis)
+    val first = YearMonth.from(local(span.earliest ?: nowUtcMillis).coerceAtMost(today))
+    val last = YearMonth.from(today)
+    val defaultMonth = YearMonth.from(local(span.latest ?: nowUtcMillis)).coerceIn(first, last)
+    return CalendarMonthBounds(today = today, first = first, last = last, defaultMonth = defaultMonth)
+}
+
 @Composable
 internal fun TravelCalendar(
     live: LiveRecording,
@@ -54,21 +70,26 @@ internal fun TravelCalendar(
     mode: String?,
     unit: DistanceUnit,
     open: (String) -> Unit,
+    onMonthSnapshot: (YearMonth, Map<Long, DayTotals>?) -> Unit = { _, _ -> },
 ) {
     val zone = selection.zone
-    fun local(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
-    val today = local(selection.now)
-    val span = selection.snapshot.span
-    val first = YearMonth.from(local(span.earliest ?: selection.now).coerceAtMost(today))
-    val last = YearMonth.from(today)
+    val bounds = remember(selection.snapshot.span, selection.now, zone) {
+        resolveCalendarMonthBounds(selection.snapshot.span, selection.now, zone)
+    }
+    val today = bounds.today
+    val first = bounds.first
+    val last = bounds.last
     var shown by rememberSaveable { mutableStateOf<String?>(null) }
     var chosen by rememberSaveable { mutableStateOf<Long?>(null) }
     var sheet by rememberSaveable { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    val month = (shown?.let { YearMonth.parse(it) } ?: YearMonth.from(local(span.latest ?: selection.now))).coerceIn(first, last)
+    val month = (shown?.let { YearMonth.parse(it) } ?: bounds.defaultMonth).coerceIn(first, last)
     val days = remember(month, zone, selection.window, today) { monthRanges(month, zone, selection.window, today) }
     val result = observeHistory(live, Triple(days, mode, retry)) { live.calendarDays(mode, days) }
     val counts = result?.getOrNull().orEmpty()
+    LaunchedEffect(month, result) {
+        onMonthSnapshot(month, result?.getOrNull())
+    }
     val selected = chosen?.takeIf { it in days }
         ?: counts.filterValues { it.count > 0 }.keys.maxOrNull()
         ?: days.keys.maxOrNull()

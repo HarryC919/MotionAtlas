@@ -1,10 +1,10 @@
 # MotionAtlas Privacy Notice
 
-Last updated December 12, 2026 · Android
+Last updated December 13, 2026 · Android
 
 MotionAtlas stores your journey history on your device. MotionAtlas has no account system, journey server or automatic cloud sync. The project does not sell your information or use it for advertising.
 
-**Some location information can leave your device.** Android may use network services for positioning and place names. If you enable AMap, it can receive requests for the area you view. You also choose where exported files go.
+**Some location information can leave your device.** Android may use network services for positioning and place names. If you enable AMap, it can receive requests for the area you view. You also choose where exported files and shared posters go.
 
 ## When MotionAtlas uses location
 
@@ -42,6 +42,17 @@ Turn off **Settings → Map → AMap basemap** to return to local route drawing.
 
 Review the file and its name before sharing. Removing place labels alone will not hide your home, workplace or other stops along the route.
 
+## Sharing a statistics poster
+
+**Statistics → Share statistics** generates a PNG summary image locally on your device from the currently visible Statistics selection. MotionAtlas does not upload the image, include third-party analytics or embed social-network SDKs.
+
+The poster includes aggregated totals, mode highlights, lifetime Travel Passport stamps (even under a mode or date filter), personal record values and, when you turn on **Include Travel Calendar** (off by default), a monthly activity dot grid. It omits exact coordinates, route maps, start and end place names, custom journey names and notes, and writes standard PNG data without EXIF or GPS metadata.
+
+Review the dates and stamps in the preview before you save or share.
+
+- **Save Image** writes the PNG to your device's photo library (`Pictures/MotionAtlas`) through Android MediaStore without requesting broad storage permissions.
+- **Share** writes a temporary PNG inside app-private cache and opens the Android Sharesheet with temporary read permission via `FileProvider` so you can choose a compatible receiving app. MotionAtlas checks for stale cache files the next time you open the preview or prepare another share. The receiving app controls its copy.
+
 ## Retention and deletion
 
 Journeys remain on the device until you remove them. There is no automatic expiration.
@@ -50,7 +61,7 @@ Journeys remain on the device until you remove them. There is no automatic expir
 - To remove all saved and interrupted journeys, finish any active recording, then confirm **Settings → Journey storage → Delete all journeys**.
 - To remove preferences and other app-private data as well, clear MotionAtlas storage in Android settings or uninstall the app.
 
-Deleting history updates Statistics. It does not erase exported files, copies held by others or information already processed by external providers. Delete exported copies separately at their destinations.
+Deleting history updates Statistics. It does not erase exported files, copies held by others or information already processed by external providers. Delete saved posters from your photo library and exported copies at their destinations. Your photo library may sync saved images according to its own settings.
 
 ## Debug builds
 

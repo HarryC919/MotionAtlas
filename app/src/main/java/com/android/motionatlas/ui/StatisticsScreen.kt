@@ -23,6 +23,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,11 +41,13 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.android.motionatlas.R
+import com.android.motionatlas.data.DayTotals
 import com.android.motionatlas.data.JourneyModeTotals
 import com.android.motionatlas.data.StatisticsSnapshot
 import com.android.motionatlas.domain.TransportMode
 import com.android.motionatlas.tracking.LiveRecording
 import com.android.motionatlas.ui.theme.LocalDarkTheme
+import java.time.YearMonth
 import java.time.ZoneId
 
 internal data class StatisticsSelection(
@@ -59,8 +63,10 @@ internal fun StatisticsScreen(
     speedUnitPreferences: SpeedUnitPreferences,
     onOpenJourney: (String) -> Unit,
     onGoLive: () -> Unit = {},
+    onPosterSnapshotChanged: (StatisticsPosterSnapshot?) -> Unit = {},
 ) {
     val unitOverrides by speedUnitPreferences.units.collectAsState()
+    val darkTheme = LocalDarkTheme.current
     var mode by rememberSaveable { mutableStateOf<TransportMode?>(null) }
     var period by rememberSaveable { mutableStateOf(JourneyPeriod.ALL) }
     var retry by remember { mutableIntStateOf(0) }
@@ -74,11 +80,44 @@ internal fun StatisticsScreen(
     }
     val selection = result?.getOrNull()
     val totals = selection?.snapshot?.totals.orEmpty()
-    val ordered = remember(totals) {
-        totals.sortedBy { row -> TransportMode.entries.indexOfFirst { it.id == row.modeId }.let { if (it < 0) Int.MAX_VALUE else it } }
-    }
+    val ordered = remember(totals) { orderedModeTotals(totals) }
     val summaryUnit = speedUnitPreferences.statisticsDistanceUnit(totals, unitOverrides)
     val filtered = mode != null || period != JourneyPeriod.ALL
+    var visibleCalendarMonth by remember(selection, selectedMode) { mutableStateOf<YearMonth?>(null) }
+    var visibleCalendarDays by remember(selection, selectedMode) { mutableStateOf<Map<Long, DayTotals>?>(null) }
+
+    LaunchedEffect(
+        selection,
+        selectedMode,
+        period,
+        summaryUnit,
+        unitOverrides,
+        darkTheme,
+        visibleCalendarMonth,
+        visibleCalendarDays,
+    ) {
+        val current = selection
+        onPosterSnapshotChanged(
+            if (current == null) {
+                null
+            } else {
+                buildStatisticsPosterSnapshot(
+                    selection = current,
+                    selectedMode = selectedMode,
+                    period = period,
+                    distanceUnit = summaryUnit,
+                    speedUnitPreferences = speedUnitPreferences,
+                    unitOverrides = unitOverrides,
+                    darkTheme = darkTheme,
+                    visibleCalendarMonth = visibleCalendarMonth,
+                    visibleCalendarDays = visibleCalendarDays,
+                )
+            },
+        )
+    }
+    DisposableEffect(Unit) {
+        onDispose { onPosterSnapshotChanged(null) }
+    }
 
     // Keep restored scroll offsets away from the temporary two-item loading list.
     val listState = rememberLazyListState()
@@ -128,13 +167,21 @@ internal fun StatisticsScreen(
                     PersonalRecords(data, filtered, selectedMode, summaryUnit, speedUnitPreferences, unitOverrides, onOpenJourney)
                 }
                 item(key = "calendar-${selectedMode?.id}-$period") {
-                    TravelCalendar(live, selection, selectedMode?.id, summaryUnit, onOpenJourney)
+                    TravelCalendar(
+                        live = live,
+                        selection = selection,
+                        mode = selectedMode?.id,
+                        unit = summaryUnit,
+                        open = onOpenJourney,
+                        onMonthSnapshot = { month, days ->
+                            visibleCalendarMonth = month
+                            visibleCalendarDays = days
+                        },
+                    )
                 }
                 if (selectedMode == null) {
                     item { SectionHeader(stringResource(R.string.statistics_by_mode)) }
-                    val rows = ordered.ifEmpty {
-                        TransportMode.entries.map { JourneyModeTotals(it.id, 0, 0.0, 0) }
-                    }
+                    val rows = displayModeTotals(ordered)
                     val largestDistance = rows.maxOf { it.measuredDistanceMeters ?: 0.0 }
                     items(rows, key = { it.modeId }) { row ->
                         ModeSummary(row, largestDistance, summaryUnit)
@@ -159,13 +206,12 @@ internal fun SpeedUnitPreferences.statisticsDistanceUnit(
 
 @Composable
 internal fun StatisticsSummary(totals: List<JourneyModeTotals>, unit: DistanceUnit, mode: TransportMode?) {
-    val available = totals.mapNotNull { it.measuredDistanceMeters }
-    // Empty history has a zero total. Existing journeys may have no usable measurement.
-    val measured = if (totals.isEmpty() || available.isNotEmpty()) available.sum() else null
-    val journeys = totals.sumOf { it.journeyCount }
-    val incomplete = totals.sumOf { it.incompleteCount }
-    val time = totals.sumOf { it.recordedDurationNanos }
-    val longest = if (totals.isEmpty()) 0.0 else totals.mapNotNull { it.longestDistanceMeters }.maxOrNull()
+    val summary = summarizeStatisticsTotals(totals)
+    val measured = summary.measuredDistanceMeters
+    val journeys = summary.journeyCount
+    val incomplete = summary.incompleteCount
+    val time = summary.recordedDurationNanos
+    val longest = summary.longestDistanceMeters
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
             Modifier.fillMaxWidth(),

@@ -33,6 +33,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -98,8 +99,12 @@ internal fun MotionAtlasApp(
     var selectedTab by rememberSaveable { mutableStateOf(HomeTab.LIVE) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var speedUnitsOpen by rememberSaveable { mutableStateOf(false) }
-    // Journey detail is a subpage over whichever tab opened it, so Back returns to that tab.
+    // Journey detail and Statistics poster preview are subpages over whichever tab opened them.
     var openJourneyId by rememberSaveable { mutableStateOf<String?>(null) }
+    var availableStatisticsPoster by remember { mutableStateOf<StatisticsPosterSnapshot?>(null) }
+    var activePosterSnapshot by rememberSaveable(stateSaver = StatisticsPosterSnapshotSaver) {
+        mutableStateOf<StatisticsPosterSnapshot?>(null)
+    }
     val mapPreferences = remember(activity) { activity.getSharedPreferences("map", Context.MODE_PRIVATE) }
     var mapEnabled by remember(mapPreferences) { mutableStateOf(mapPreferences.getBoolean("amap_consent", false)) }
     val residentMapPool = remember(activity) { ResidentMapPool() }
@@ -148,6 +153,7 @@ internal fun MotionAtlasApp(
             settingsOpen = false
             speedUnitsOpen = false
             openJourneyId = null
+            activePosterSnapshot = null
             selectedTab = HomeTab.LIVE
         }
     }
@@ -166,7 +172,7 @@ internal fun MotionAtlasApp(
     }
 
     val canStart = device.access == LocationAccess.PRECISE && device.providerEnabled
-    val subpageOpen = settingsOpen || openJourneyId != null
+    val subpageOpen = settingsOpen || openJourneyId != null || activePosterSnapshot != null
     val liveMapVisible = !subpageOpen && selectedTab == HomeTab.LIVE && liveViewMode == LiveViewMode.MAP
     val fullscreenActive = mapFullscreen && !subpageOpen &&
         ((selectedTab == HomeTab.LIVE && liveViewMode == LiveViewMode.MAP) || selectedTab == HomeTab.ATLAS)
@@ -194,6 +200,7 @@ internal fun MotionAtlasApp(
             fullscreenActive -> mapFullscreen = false
             speedUnitsOpen -> speedUnitsOpen = false
             settingsOpen -> settingsOpen = false
+            activePosterSnapshot != null -> activePosterSnapshot = null
             openJourneyId != null -> openJourneyId = null
             else -> selectedTab = HomeTab.LIVE
         }
@@ -219,6 +226,7 @@ internal fun MotionAtlasApp(
                             val title = when {
                                 speedUnitsOpen -> R.string.speed_units
                                 settingsOpen -> R.string.settings
+                                activePosterSnapshot != null -> R.string.poster_preview_title
                                 openJourneyId != null -> R.string.journey_page_title
                                 else -> selectedTab.label
                             }
@@ -231,6 +239,7 @@ internal fun MotionAtlasApp(
                                 when {
                                     speedUnitsOpen -> speedUnitsOpen = false
                                     settingsOpen -> settingsOpen = false
+                                    activePosterSnapshot != null -> activePosterSnapshot = null
                                     else -> openJourneyId = null
                                 }
                             }) {
@@ -239,12 +248,38 @@ internal fun MotionAtlasApp(
                         }
                     },
                     actions = {
-                        if (!subpageOpen) {
-                            IconButton(onClick = {
-                                settingsOpen = true
-                                speedUnitsOpen = false
-                            }) {
-                                Icon(AppIcons.settings, contentDescription = stringResource(R.string.settings))
+                        when {
+                            activePosterSnapshot != null && !settingsOpen && !speedUnitsOpen -> {
+                                TextButton(
+                                    onClick = { activePosterSnapshot = null },
+                                    modifier = Modifier.testTag("poster_cancel_button"),
+                                ) {
+                                    Text(stringResource(R.string.cancel))
+                                }
+                            }
+                            !subpageOpen -> {
+                                if (selectedTab == HomeTab.STATISTICS) {
+                                    IconButton(
+                                        onClick = {
+                                            if (activePosterSnapshot == null) {
+                                                availableStatisticsPoster?.let { activePosterSnapshot = it }
+                                            }
+                                        },
+                                        enabled = availableStatisticsPoster != null,
+                                        modifier = Modifier.testTag("statistics_share_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.share,
+                                            contentDescription = stringResource(R.string.poster_share_action),
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = {
+                                    settingsOpen = true
+                                    speedUnitsOpen = false
+                                }) {
+                                    Icon(AppIcons.settings, contentDescription = stringResource(R.string.settings))
+                                }
                             }
                         }
                     },
@@ -276,6 +311,7 @@ internal fun MotionAtlasApp(
                 modifier = Modifier.fillMaxSize(),
             )
             val journeyId = openJourneyId
+            val posterSnapshot = activePosterSnapshot
             when {
                 speedUnitsOpen -> SpeedUnitsScreen(speedUnitPreferences)
                 settingsOpen -> SettingsScreen(
@@ -283,7 +319,18 @@ internal fun MotionAtlasApp(
                     mapConsent = mapConsent,
                     appearancePreferences = appearancePreferences,
                     onOpenSpeedUnits = { speedUnitsOpen = true },
-                    onHistoryCleared = { openJourneyId = null },
+                    onHistoryCleared = {
+                        openJourneyId = null
+                        activePosterSnapshot = null
+                        availableStatisticsPoster = null
+                    },
+                )
+                posterSnapshot != null -> StatisticsPosterPreviewScreen(
+                    snapshot = posterSnapshot,
+                    live = live,
+                    onSnapshotUpdated = { updated ->
+                        if (activePosterSnapshot != null) activePosterSnapshot = updated
+                    },
                 )
                 journeyId != null -> JourneyDetailScreen(
                     live = live,
@@ -340,9 +387,11 @@ internal fun MotionAtlasApp(
                 }
                 else -> tabState.SaveableStateProvider(HomeTab.STATISTICS.name) {
                     StatisticsScreen(
-                        live, speedUnitPreferences,
+                        live = live,
+                        speedUnitPreferences = speedUnitPreferences,
                         onOpenJourney = { openJourneyId = it },
                         onGoLive = { selectedTab = HomeTab.LIVE },
+                        onPosterSnapshotChanged = { availableStatisticsPoster = it },
                     )
                 }
             }
