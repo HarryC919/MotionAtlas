@@ -1,0 +1,8 @@
+# Review assets
+
+- The adjacent Word guide supplies synthetic English UI captures. The extraction manifest maps ZIP members to dimensions and hashes. The poster workflow and guide architecture are reference material only. Their text and diagrams are never composited into the movie.
+- Light screens 01, 04–19 and 22 supply the demo and fallbacks. Data ends above the coordinates. The notification crop isolates the app. The dark examples, diagnostics and unrelated system UI are excluded. No basemap tiles appear.
+- The two muted portrait recordings and mode stills in public/recordings are local emulator captures using synthetic fixes. The clips show different actions. Screens from the guide are independent examples, not consecutive measurements. Camera framing uses native ratios with overflow cropping.
+- The animated logo follows the Android launcher vectors. Transport glyphs, contours, route, pipeline and synthesized music are drawn or composed locally. No stock tracks or bundled third-party fonts are used.
+- Project source is distributed under the repository MIT license. System fonts are loaded locally. The approved narration uses [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) and the [Heart voice](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) via kokoro-onnx. The model files are excluded from the project.
+- Technical references include RecordingEngine, StorageWorker, PlatformLocation, RecordingService, RoomJourneyStore, TransportOptions and the statistics poster renderer. Network fallback applies to supported previews. Recording requires precise GPS. Encrypted backup is a proposed direction from the production brief.

@@ -1,0 +1,23 @@
+# Build tools, model weights and temporary files
+/node_modules/
+/.remotion/
+/dist/
+/build/
+/.cache/
+__pycache__/
+*.log
+.DS_Store
+
+# Review exports, voice auditions and QA frames
+/output/*
+!/output/.gitkeep
+
+# Recreated from the neighboring Word guide and PowerPoint poster
+/public/branding/
+/public/diagrams/
+/public/screenshots/
+
+# Synthesized tracks and raw captures. Keep timings and edited emulator clips.
+/public/audio/**/*.wav
+/public/audio/tts-preview/
+/public/recordings/_raw*.mp4

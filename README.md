@@ -2,7 +2,7 @@
 
 MotionAtlas is a native Android app for recording road, rail, air and water journeys. Track speed and distance in real time, revisit routes and explore your travel history on your device. No account is required.
 
-[Download APK](https://github.com/HarryC919/MotionAtlas/releases) · [Changelog](CHANGELOG.md) · [Roadmap](#roadmap) · [Privacy notice](PRIVACY.md) · [Contact](#contact)
+[Download APK](https://github.com/HarryC919/MotionAtlas/releases) · [4K demo](docs/demo/README.md) · [Poster PDF](docs/demo/MotionAtlas_Poster.pdf) · [User guide](docs/demo/MotionAtlas_User_Guide.docx) · [Changelog](CHANGELOG.md) · [Roadmap](#roadmap) · [Privacy notice](PRIVACY.md) · [Contact](#contact)
 
 ## Install on Android
 
@@ -91,7 +91,11 @@ The project builds with route-only display when the SDK ZIP or key is absent. Bu
 - [Test plan and fixtures](docs/TEST_PLAN.md)
 - [Implementation sequence](docs/IMPLEMENTATION_SEQUENCE.md)
 - [Technical sources and licenses](docs/REFERENCES.md)
-- [Evaluation protocol](docs/evaluation/README.md) and [course portfolio plan](docs/portfolio/README.md)
+- [Evaluation protocol](docs/evaluation/README.md) and [submission checklist](docs/portfolio/README.md#submission-checklist)
+
+## AI assistance
+
+AI models used in this project include GPT-6.3-Astra, Gemini-4-Neon & Kimi-K3.1-Pro.
 
 ## Contact
 

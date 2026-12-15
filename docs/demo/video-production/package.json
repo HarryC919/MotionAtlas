@@ -1,0 +1,33 @@
+{
+  "name": "motionatlas-demo-video",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Reproducible Remotion product launch and architecture video for MotionAtlas v1.1.0",
+  "scripts": {
+    "dev": "remotion studio src/index.ts",
+    "studio": "remotion studio src/index.ts",
+    "extract-assets": "python3 scripts/extract_assets.py",
+    "bgm": "python3 scripts/generate_bgm.py",
+    "tts-preview": ".cache/kokoro/.venv/bin/python scripts/neural_voice.py && npm run sync-timing",
+    "tts-system": "python3 scripts/generate_tts_and_srt.py",
+    "sync-timing": "python3 scripts/generate_tts_and_srt.py --sync-only",
+    "preview:light": "remotion render src/index.ts MotionAtlasDemo output/_Light_720p_Raw.mp4 --scale=0.6666666666666666 --every-nth-frame=2 --concurrency=5 --crf=18 --pixel-format=yuv420p --codec=h264 --audio-codec=aac --audio-bitrate=192k && ffmpeg -y -v error -i output/_Light_720p_Raw.mp4 -vf \"scale=in_range=auto:out_range=tv:out_color_matrix=bt709,format=yuv420p\" -c:v libx264 -crf 18 -preset fast -pix_fmt yuv420p -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a aac -ar 48000 -ac 2 -b:a 192k -movflags +faststart output/MotionAtlas_r06_Preview_720p.mp4 && rm -f output/_Light_720p_Raw.mp4",
+    "render:light": "remotion render src/index.ts MotionAtlasDemo output/_Light_4K_Raw.mp4 --scale=2 --concurrency=5 --crf=16 --pixel-format=yuv420p --codec=h264 --audio-codec=aac --audio-bitrate=192k && ffmpeg -y -v error -i output/_Light_4K_Raw.mp4 -vf \"scale=in_range=auto:out_range=tv:out_color_matrix=bt709,format=yuv420p\" -c:v libx264 -crf 16 -preset medium -pix_fmt yuv420p -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a aac -ar 48000 -ac 2 -b:a 192k -movflags +faststart output/MotionAtlas_r06_4K.mp4 && rm -f output/_Light_4K_Raw.mp4",
+    "render:1080p": "remotion render src/index.ts MotionAtlasDemo output/_MotionAtlas_Light_1080_Raw.mp4 --crf=15 --pixel-format=yuv420p --codec=h264 --audio-codec=aac --audio-bitrate=192k && ffmpeg -y -v error -i output/_MotionAtlas_Light_1080_Raw.mp4 -vf \"scale=in_range=full:out_range=tv,format=yuv420p\" -c:v libx264 -crf 15 -preset medium -pix_fmt yuv420p -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a copy -movflags +faststart output/MotionAtlas_Light_1080p.mp4 && rm -f output/_MotionAtlas_Light_1080_Raw.mp4",
+    "typecheck": "tsc --noEmit",
+    "preview": "npm run preview:light"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.242",
+    "@remotion/media-utils": "4.0.242",
+    "@remotion/transitions": "4.0.242",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.242"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.1",
+    "@types/react-dom": "18.3.1",
+    "typescript": "5.7.2"
+  }
+}

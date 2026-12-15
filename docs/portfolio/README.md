@@ -1,8 +1,8 @@
-# Course Portfolio Plan
+# Course portfolio
 
 Base the deliverables on the shipped functionality and observed evidence. The [project brief](../MotionAtlas_Project_Brief.md#3-course-requirements-provided-by-student) summarizes the instructor examples and the submission requirements.
 
-After the December 12, 2026 Rail field trial, record the demo and prepare the poster, Word manual and remaining submission files. Submit the portfolio by December 17, 2026. Use the instructor examples for format and level of detail in the curve-graded submission. [Project schedule](../IMPLEMENTATION_SEQUENCE.md#course-dates)
+The [demo and documents](../demo/README.md) are due together by **December 17, 2026**. [Project schedule](../IMPLEMENTATION_SEQUENCE.md#course-dates)
 
 ## Poster outline
 
@@ -12,30 +12,24 @@ Follow the approximately 600 × 900 mm portrait format of `Poster Example.pptx` 
 
 Follow the illustrated guide structure of `LightBreath User Guide.docx`. Include a cover, contents, installation, device/version support and permissions. Walk through Live, modes, Start/Pause/Resume/Stop, background notification, Atlas, Journeys, detail, statistics and implemented settings using the release labels and numbered steps. Include screenshots, expected results, common failure and recovery cases, deletion and applicable map/data privacy. Add a technical appendix on threads, synchronization, schema and observed tests. Include the full reference list and third-party acknowledgements. Verify Word layout, page numbers and contents before submission.
 
-## Video storyboard
+## Video and screenshot inventory
 
-- **0:00–0:10** Title page and one-sentence purpose in the student's voice.
-- **0:10–1:00** Demonstrate a real walk, Live display, recording, the visible notification and saving.
-- **1:00–1:30** Open the saved journey, inspect map segments and totals.
-- **1:30–1:50** Show the Rail field trial if usable footage is available. Use clearly labeled simulations for modes without field footage.
-- **1:50–2:20** Show diagnostics or a trace and explain what each observed worker did and when a save became durable.
-- **2:20–2:40** Show the measured findings and limitations, then conclude.
+The [chapter list](../demo/README.md#video) follows the final cut. The instructor allowed text-to-speech in class, as recorded in the [demo notes](../demo/README.md#submission-checklist). The video uses Kokoro Heart narration and burned-in English subtitles. The app footage uses synthetic data. Road and Rail have separate field evidence. Air and Water have replay coverage only.
 
-Submit MP4 or M4V of at least one minute, with the student's recorded narration and matching subtitles. The video demonstrates the app and includes no bibliography. Preserve map attribution visible in the app and use footage captured safely.
-
-## Screenshot inventory
-
-- [ ] Live mode, units and fresh or weak signal state.
-- [ ] Recording, paused and commit-confirmed states, including the Android notification.
-- [ ] Journey list, detail and interrupted record when supported.
-- [ ] Atlas with mode labels, gap rendering and required attribution, plus the offline fallback.
-- [ ] Statistics date window and mode totals, with simulations identified wherever shown.
-- [ ] Real debug worker names, queue counts or a redacted system trace.
+| Evidence | Location |
+| --- | --- |
+| Live views, units, recording, notification, pause and confirmed save | Guide figures 1–6 |
+| Atlas, route gaps, offline display and interrupted journeys | Guide figures 7–10 and sections 5.2–5.3 |
+| Statistics, date filters, sharing and settings | Guide figures 11–14 |
+| Thread responsibilities, queue limits and observed execution | Guide figures 15–16, poster results and [evaluation log](../evaluation/README.md) |
 
 ## Submission checklist
 
-- [ ] Verify `MotionAtlas_Demo.mp4` or `.m4v` playback, audio, title page, subtitles and duration.
-- [ ] Verify `MotionAtlas_Poster.pdf` readability, evidence and selected citations.
-- [ ] Verify `MotionAtlas_User_Manual.docx` in Word with screenshots, instructions and full references.
-- [ ] Include `MotionAtlas_Source/` with source, resources, wrapper, setup guide, tests and distributable fixtures. Test the documented build from that source.
-- [ ] Package all four deliverables within `MotionAtlas_Final_Project.zip`. Open and inspect the archive. Exclude caches, credentials, signing files, personal routes, generated build output and instructor examples. Include an APK only if requested by the instructor.
+Local review on December 15, 2026. Recheck the archive after any file changes.
+
+- [x] [MotionAtlas_Demo.mp4](../demo/MotionAtlas_Demo.mp4) matches the approved SHA-256. The 163.904-second 4K video and stereo AAC audio decoded successfully. Sampled frames show the title, working app, subtitles and thread explanation.
+- [x] [MotionAtlas_Poster.pdf](../demo/MotionAtlas_Poster.pdf) is a single portrait page, approximately 600 × 900 mm. The six selected references and thread diagram are visible. The 113 JVM tests, 73 connected tests, 47.57 km Rail trial and 535.75 ms writer delay agree with the evaluation log.
+- [x] [MotionAtlas_User_Guide.docx](../demo/MotionAtlas_User_Guide.docx) opens in Word with 27 pages, 16 numbered figures, installation steps, troubleshooting, technical evidence and a full reference list.
+- [x] All 34 contents entries match the heading pages recorded in the revised Word file. LibreOffice places section 3.3 (Installation Guide) on printed page 2. The submitted DOCX records page 3 for both the heading and the contents entry.
+- [x] A clean `MotionAtlas_Source/` copy built the Debug app and instrumentation APK offline without a local AMap SDK or key. All 113 JVM tests passed. Lint reported 0 errors and 12 warnings. The connected results above come from the earlier OnePlus run.
+- [x] Verified all 224 files in `MotionAtlas_Final_Project.zip` against the working tree after extraction. The MP4, PDF and DOCX appear once each at the archive root. The other 221 files under `MotionAtlas_Source/` include the Git configuration files, agent instructions, documentation, editable poster and all 45 tracked video production files. The archive excludes Git history, local credentials, private routes, signing files, SDKs, caches, build output and instructor examples.

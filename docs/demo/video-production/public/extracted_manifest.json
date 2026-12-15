@@ -1,0 +1,245 @@
+[
+  {
+    "file": "public/branding/app_icon.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image1.png",
+    "width": 256,
+    "height": 256,
+    "aspect": 1.0,
+    "bytes": 46947,
+    "sha256": "256f5acef494"
+  },
+  {
+    "file": "public/screenshots/01_live_gauge_light.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image2.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 136691,
+    "sha256": "1c50b7cf0441"
+  },
+  {
+    "file": "public/screenshots/02_live_gauge_dark.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image3.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 129101,
+    "sha256": "82a0a20b522d"
+  },
+  {
+    "file": "public/screenshots/03_live_view_switcher.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image4.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 135856,
+    "sha256": "7f70e74aad21"
+  },
+  {
+    "file": "public/screenshots/04_live_data.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image5.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 167020,
+    "sha256": "191b7b4f497f"
+  },
+  {
+    "file": "public/screenshots/05_live_map_recording.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image6.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 117362,
+    "sha256": "2cb4636f5983"
+  },
+  {
+    "file": "public/screenshots/06_live_recording_active.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image7.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 171151,
+    "sha256": "dc6bf83bbbd8"
+  },
+  {
+    "file": "public/screenshots/07_recording_notification.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image8.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 164420,
+    "sha256": "b2221b5ee4b3"
+  },
+  {
+    "file": "public/screenshots/08_live_paused.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image9.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 170468,
+    "sha256": "d7c430319cff"
+  },
+  {
+    "file": "public/screenshots/09_stop_confirmation.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image10.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 180400,
+    "sha256": "7b96f2b32f11"
+  },
+  {
+    "file": "public/screenshots/10_journey_saved_card.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image11.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 157473,
+    "sha256": "1a7bf3b2da94"
+  },
+  {
+    "file": "public/screenshots/11_atlas_route_only.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image12.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 180334,
+    "sha256": "ccdd7d4a47b6"
+  },
+  {
+    "file": "public/screenshots/12_journeys_list.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image13.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 257621,
+    "sha256": "0533dda83902"
+  },
+  {
+    "file": "public/screenshots/13_journey_detail_top.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image14.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 173027,
+    "sha256": "f309be733614"
+  },
+  {
+    "file": "public/screenshots/14_journey_detail_charts.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image15.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 201626,
+    "sha256": "293a98f0093a"
+  },
+  {
+    "file": "public/screenshots/15_journey_edit_dialog.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image16.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 185724,
+    "sha256": "fb1cf34f76f5"
+  },
+  {
+    "file": "public/screenshots/16_journey_detail_export.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image17.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 223309,
+    "sha256": "114cce910368"
+  },
+  {
+    "file": "public/screenshots/17_statistics_top.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image18.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 268268,
+    "sha256": "2d5c5bd1e9a2"
+  },
+  {
+    "file": "public/screenshots/18_statistics_records_calendar.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image19.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 194840,
+    "sha256": "912e17de2725"
+  },
+  {
+    "file": "public/screenshots/19_statistics_poster_preview.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image20.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 258659,
+    "sha256": "fee45bf2914a"
+  },
+  {
+    "file": "public/screenshots/20_statistics_calendar_modes.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image21.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 173264,
+    "sha256": "bde1ebcc6694"
+  },
+  {
+    "file": "public/screenshots/21_settings_top.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image22.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 211526,
+    "sha256": "997d2914090a"
+  },
+  {
+    "file": "public/screenshots/22_speed_units.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image23.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 167133,
+    "sha256": "ca71a1089023"
+  },
+  {
+    "file": "public/screenshots/23_settings_bottom.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image24.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 297666,
+    "sha256": "8a8d7e64ab0a"
+  },
+  {
+    "file": "public/screenshots/24_settings_dark.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image25.png",
+    "width": 696,
+    "height": 1527,
+    "aspect": 0.4558,
+    "bytes": 209894,
+    "sha256": "2eb2afb7d795"
+  },
+  {
+    "file": "public/diagrams/user_guide_architecture.png",
+    "source": "docs/demo/MotionAtlas_User_Guide.docx:word/media/image26.png",
+    "width": 1920,
+    "height": 940,
+    "aspect": 2.0426,
+    "bytes": 202120,
+    "sha256": "f269797211cb"
+  },
+  {
+    "file": "public/diagrams/poster_workflow.png",
+    "source": "docs/demo/MotionAtlas_Poster.pptx:ppt/media/image2.png",
+    "width": 1860,
+    "height": 2850,
+    "aspect": 0.6526,
+    "bytes": 335868,
+    "sha256": "f29c5eb75fff"
+  }
+]

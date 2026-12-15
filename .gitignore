@@ -21,3 +21,9 @@
 /local-sdk/
 /docs/example/
 /.superpowers/
+
+# Local portfolio packaging and Office lock files
+/docs/demo/~$*
+/docs/demo/*.zip
+/docs/demo/MotionAtlas_Source/
+/MotionAtlas_Final_Project.zip

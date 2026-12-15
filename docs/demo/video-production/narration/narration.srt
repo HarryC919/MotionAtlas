@@ -1,0 +1,171 @@
+1
+00:00:00,650 --> 00:00:03,765
+On foot, on rails, in the air or out at sea.
+
+2
+00:00:03,765 --> 00:00:07,712
+Meet MotionAtlas, your personal travel atlas for Android.
+
+3
+00:00:08,117 --> 00:00:11,359
+Before you start recording, take a look at the Live screen.
+
+4
+00:00:11,359 --> 00:00:16,074
+Choose Road, Rail, Air or Water, and the dial adapts to your activity.
+
+5
+00:00:16,074 --> 00:00:21,258
+The scale runs to twelve kilometers per hour for walking, and twelve hundred for flights.
+
+6
+00:00:21,258 --> 00:00:25,013
+A quick glance at the gauge shows your speed without saving a trip.
+
+7
+00:00:25,013 --> 00:00:30,133
+Open Data to check your altitude and see how accurate the GPS signal is.
+
+8
+00:00:30,133 --> 00:00:34,079
+Switch to Map to follow your position as you move along the route.
+
+9
+00:00:34,079 --> 00:00:37,899
+You can also choose different speed units for each activity.
+
+10
+00:00:38,300 --> 00:00:41,905
+Tap Start to record. Watch the distance and time build.
+
+11
+00:00:41,905 --> 00:00:46,172
+Lock your screen. A foreground service keeps recording in the background.
+
+12
+00:00:46,172 --> 00:00:48,753
+You can pause right from the notification.
+
+13
+00:00:48,753 --> 00:00:53,063
+Resume when you're ready. Movement during the break stays out of your totals.
+
+14
+00:00:53,063 --> 00:00:54,833
+Tap Stop and confirm.
+
+15
+00:00:54,833 --> 00:00:58,695
+You'll see Journey saved only after the database commits the trip.
+
+16
+00:00:59,100 --> 00:01:01,757
+What if you lose the signal while recording?
+
+17
+00:01:01,757 --> 00:01:06,109
+Your train slips into a tunnel. The GPS signal disappears.
+
+18
+00:01:06,109 --> 00:01:08,575
+Where did you go between those two readings?
+
+19
+00:01:08,575 --> 00:01:12,009
+MotionAtlas leaves a gap until the signal returns.
+
+20
+00:01:12,009 --> 00:01:15,935
+Your journeys stay on your phone, with no account or cloud sync.
+
+21
+00:01:16,350 --> 00:01:19,934
+Filter your Atlas by date or mode to see where you've been.
+
+22
+00:01:19,934 --> 00:01:23,454
+Find a favorite journey in your history and open its route.
+
+23
+00:01:23,454 --> 00:01:26,099
+Compare speed and altitude along the way.
+
+24
+00:01:26,099 --> 00:01:30,195
+Add a note, or export the track as GPX or CSV.
+
+25
+00:01:30,195 --> 00:01:32,521
+Collect stamps in your Travel Passport.
+
+26
+00:01:32,521 --> 00:01:35,081
+Look back at a month in your Travel Calendar.
+
+27
+00:01:35,081 --> 00:01:38,623
+Then share the highlights as a poster, right from your phone.
+
+28
+00:01:39,033 --> 00:01:42,779
+What happens between a location reading and a saved journey?
+
+29
+00:01:42,779 --> 00:01:44,592
+Four threads share the work.
+
+30
+00:01:44,592 --> 00:01:48,709
+The main thread draws the interface and sends commands without waiting.
+
+31
+00:01:48,709 --> 00:01:53,744
+The acquisition thread tags each location sample with its session generation.
+
+32
+00:01:53,744 --> 00:01:59,141
+Both feed one ordered inbox. Sixteen slots stay reserved for control events.
+
+33
+00:01:59,141 --> 00:02:02,213
+Only the processing thread changes journey state.
+
+34
+00:02:02,213 --> 00:02:06,203
+It checks fixes, calculates speed and distance, and marks gaps.
+
+35
+00:02:06,203 --> 00:02:09,424
+Immutable snapshots carry updates back to the display.
+
+36
+00:02:09,424 --> 00:02:13,712
+Points go to storage in batches of thirty two, or after five seconds.
+
+37
+00:02:13,712 --> 00:02:17,168
+With eight operations in flight, pressure can force a gap.
+
+38
+00:02:17,168 --> 00:02:20,645
+The storage thread writes each batch in order through Room.
+
+39
+00:02:20,645 --> 00:02:25,745
+Once the final transaction commits, an acknowledgement clears the way for Saved.
+
+40
+00:02:26,150 --> 00:02:29,073
+Four ways to travel. One private atlas.
+
+41
+00:02:29,073 --> 00:02:34,427
+Photo notes, GPX import and encrypted local backups are on the roadmap.
+
+42
+00:02:34,427 --> 00:02:38,289
+MotionAtlas is open source under the MIT license.
+
+43
+00:02:38,289 --> 00:02:42,385
+Download the Android APK now from GitHub Releases.
